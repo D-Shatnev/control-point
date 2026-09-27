@@ -102,6 +102,8 @@ screen -dmS control_point_yolo_full bash -lc 'uv run python scripts/train/train_
 ```bash
 screen -r control_point_yolo_full
 tail -f "${RUNS_DIR}/construction_equipment_detector.log"
+
+# Отключиться без остановки: Ctrl+A, D
 ```
 
 Контроль аппаратной нагрузки:
