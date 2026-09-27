@@ -86,7 +86,7 @@
 Перед запуском должны быть заданы переменные окружения `DATASET_DIR` (каталог с датасетами) и `RUNS_DIR` (каталог для артефактов обучения). Обучение запускается из корня репозитория. Команда создаёт изолированную screen-сессию и одновременно пишет `stdout/stderr` в лог-файл:
 
 ```bash
-screen -dmS control_point_yolo_full bash -lc 'uv run python scripts/train/train_class_balanced_yolo.py --model yolo26m.pt --data "${DATASET_DIR}/data.yaml" --epochs 120 --patience 0 --batch 20 --imgsz 1280 --device 0,1,2,3 --workers 4 --optimizer MuSGD --cos-lr --mosaic 1.0 --close-mosaic 10 --mixup 0.0 --degrees 0.0 --shear 0.0 --perspective 0.001 --scale 0.5 --project "${RUNS_DIR}" --name construction_equipment_detector 2>&1 | tee "${RUNS_DIR}/construction_equipment_detector.log"'
+screen -dmS control_point_yolo_full bash -lc 'set -a && . ./.env && set +a && uv run python scripts/train/train_class_balanced_yolo.py --model yolo26m.pt --data "${DATASET_DIR}/data.yaml" --epochs 120 --patience 0 --batch 20 --imgsz 1280 --device 0,1,2,3 --workers 4 --optimizer MuSGD --cos-lr --mosaic 1.0 --close-mosaic 10 --mixup 0.0 --degrees 0.0 --shear 0.0 --perspective 0.001 --scale 0.5 --project "${RUNS_DIR}" --name construction_equipment_detector 2>&1 | tee "${RUNS_DIR}/construction_equipment_detector.log"'
 ```
 
 *Примечание:* Аргументы запуска поддерживаются также базовым скриптом `train_yolo.py`. При необходимости возобновления (`resume`) требуется использовать существующий checkpoint из той же конфигурации датасета.
