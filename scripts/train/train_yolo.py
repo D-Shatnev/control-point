@@ -18,9 +18,9 @@ from ultralytics.models.yolo.detect import DetectionTrainer
 
 load_dotenv(find_dotenv())
 
-DATASET_DIR = os.getenv("CONTROL_POINT_DATASET_DIR", "").strip()
+DATASET_DIR = os.getenv("DATASET_DIR", "").strip()
 DEFAULT_DATA_YAML = str(Path(DATASET_DIR) / "data.yaml") if DATASET_DIR else None
-RUNS_DIR = os.getenv("CONTROL_POINT_RUNS_DIR", "data/output/yolo_runs")
+RUNS_DIR = os.getenv("RUNS_DIR", "data/output/yolo_runs")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=DEFAULT_DATA_YAML,
         required=DEFAULT_DATA_YAML is None,
-        help="Path to data.yaml (defaults to CONTROL_POINT_DATASET_DIR/data.yaml when configured)",
+        help="Path to data.yaml (defaults to DATASET_DIR/data.yaml when configured)",
     )
 
     parser.add_argument("--epochs", type=int, default=200, help="Number of training epochs")
@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--project",
         type=str,
         default=RUNS_DIR,
-        help="Directory for training outputs (default from CONTROL_POINT_RUNS_DIR)",
+        help="Directory for training outputs (default from RUNS_DIR)",
     )
     parser.add_argument("--name", type=str, default="construction_equipment_detector", help="Experiment name")
     parser.add_argument("--resume", action="store_true", help="Resume from project/name/weights/last.pt")
