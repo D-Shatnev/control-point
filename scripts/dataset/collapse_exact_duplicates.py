@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from _common import workspace_root
+from _common import duplicate_artifact_paths
 from PIL import Image, ImageDraw, ImageFont
 
 IDENTICAL_ANNOTATIONS_STATUS = "identical_annotations"
@@ -344,12 +344,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
         arguments: Arguments to parse. Uses process arguments when omitted.
     """
     options = parse_arguments(arguments)
-    workspace = workspace_root(options.workspace)
-    merged_directory = options.merged_dir.resolve() if options.merged_dir else workspace / MERGED_DIRECTORY_NAME
-    comparison_path = (
-        options.comparison.resolve()
-        if options.comparison
-        else workspace / DUPLICATE_AUDIT_DIRECTORY_NAME / "annotation_comparison.json"
+    workspace, merged_directory, comparison_path = duplicate_artifact_paths(
+        options.workspace, options.merged_dir, options.comparison
     )
     review_directory = options.review_dir.resolve() if options.review_dir else workspace / REVIEW_DIRECTORY_NAME
     comparison = load_json(comparison_path)

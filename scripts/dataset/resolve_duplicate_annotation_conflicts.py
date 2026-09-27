@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import yaml
-from _common import workspace_root
+from _common import duplicate_artifact_paths
 
 IDENTICAL_ANNOTATIONS_STATUS = "identical_annotations"
 SAME_CLASSES_BBOX_DIFFERENCE_STATUS = "same_classes_bbox_difference"
@@ -263,14 +263,7 @@ def remove_duplicate_artifacts(
 
 def resolve_paths(options: argparse.Namespace) -> tuple[Path, Path, Path]:
     """Resolve workspace, merged dataset and comparison-report paths."""
-    workspace = workspace_root(options.workspace)
-    merged_directory = options.merged_dir.resolve() if options.merged_dir else workspace / MERGED_DIRECTORY_NAME
-    comparison_path = (
-        options.comparison.resolve()
-        if options.comparison
-        else workspace / DUPLICATE_AUDIT_DIRECTORY_NAME / "annotation_comparison.json"
-    )
-    return workspace, merged_directory, comparison_path
+    return duplicate_artifact_paths(options.workspace, options.merged_dir, options.comparison)
 
 
 def refresh_manifest(workspace: Path, merged_directory: Path, manifest: dict, names: list[str]) -> int:
