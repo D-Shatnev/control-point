@@ -6,8 +6,9 @@ YOLO-датасета. Исходные датасеты и генерируем
 
 ## Порядок выполнения
 
-Downsampling изменяет исходные изображения и аннотации, поэтому выполняется до
-сборки. Последующие шаги используют артефакты предыдущих команд.
+[Downsampling](downsample_excavator_dumptruck_groups.py) изменяет исходные
+изображения и аннотации, поэтому выполняется до сборки. Последующие шаги
+используют артефакты предыдущих команд.
 
 ```bash
 export DATASET_WORKSPACE=/path/to/dataset-workspace
@@ -34,20 +35,22 @@ uv run python scripts/dataset/create_group_aware_split.py
 ```
 
 Параметр `--workspace` доступен в командах и имеет приоритет над
-`DATASET_WORKSPACE`. Downsampling принимает `--fraction` и `--seed`; каждый
-удалённый файл фиксируется в `downsample_excavator_dumptruck_manifest.json`.
-`create_visual_component_split.py` не заменяет существующий output без явного
-параметра `--overwrite`.
+`DATASET_WORKSPACE`. [Downsampling](downsample_excavator_dumptruck_groups.py)
+принимает `--fraction` и `--seed`; каждый удалённый файл фиксируется в
+`downsample_excavator_dumptruck_manifest.json`.
+[create_visual_component_split.py](create_visual_component_split.py) не
+заменяет существующий output без явного параметра `--overwrite`.
 
 ## Артефакты и зависимости
 
-- `build_merged_yolo.py` создаёт `merged_yolo/manifest.json` и `data.yaml`.
-- `audit_image_duplicates.py` создаёт
+- [build_merged_yolo.py](build_merged_yolo.py) создаёт `merged_yolo/manifest.json` и `data.yaml`.
+- [audit_image_duplicates.py](audit_image_duplicates.py) создаёт
   `duplicate_audit/annotation_comparison.json` и
   `high_confidence_near_duplicates.json`.
-- `collapse_exact_duplicates.py` и `resolve_duplicate_annotation_conflicts.py`
+- [collapse_exact_duplicates.py](collapse_exact_duplicates.py) и
+  [resolve_duplicate_annotation_conflicts.py](resolve_duplicate_annotation_conflicts.py)
   последовательно обновляют merged manifest и аннотации.
-- `build_split_groups.py` создаёт `merged_yolo/group_manifest.json`.
-- `create_visual_component_split.py` объединяет группы по high-confidence
+- [build_split_groups.py](build_split_groups.py) создаёт `merged_yolo/group_manifest.json`.
+- [create_visual_component_split.py](create_visual_component_split.py) объединяет группы по high-confidence
   visual links и записывает `visual_component_group_manifest.json` вместе с
   итоговым split.
