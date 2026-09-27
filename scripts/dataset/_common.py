@@ -53,3 +53,26 @@ def workspace_root(workspace: Path | str | None = None) -> Path:
     load_project_environment()
     configured_workspace = os.getenv(DATASET_WORKSPACE_ENV_VAR)
     return Path(configured_workspace).expanduser().resolve() if configured_workspace else DEFAULT_WORKSPACE
+
+
+def duplicate_artifact_paths(
+    workspace_option: Path | None, merged_option: Path | None, comparison_option: Path | None
+) -> tuple[Path, Path, Path]:
+    """Resolve common paths used by duplicate-remediation commands.
+
+    Args:
+        workspace_option: Optional dataset workspace path.
+        merged_option: Optional merged dataset directory path.
+        comparison_option: Optional duplicate comparison report path.
+
+    Returns:
+        Workspace, merged dataset directory and comparison report paths.
+    """
+    workspace = workspace_root(workspace_option)
+    merged_directory = merged_option.resolve() if merged_option else workspace / "merged_yolo"
+    comparison_path = (
+        comparison_option.resolve()
+        if comparison_option
+        else workspace / "duplicate_audit" / "annotation_comparison.json"
+    )
+    return workspace, merged_directory, comparison_path
