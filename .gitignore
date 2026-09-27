@@ -26,6 +26,11 @@ venv/
 *.swp
 *.swo
 
+#Extra files
+*.png
+*.csv
+*.pdf
+
 # OS
 .DS_Store
 
@@ -38,3 +43,10 @@ venv/
 !/data/input/.gitkeep
 /data/output/*
 !/data/output/.gitkeep
+
+# не полностью реализованный сайт
+/server
+
+# директория с файлами и скриптами для создания базы знаний
+/storage/base
+/storage/*.xml
