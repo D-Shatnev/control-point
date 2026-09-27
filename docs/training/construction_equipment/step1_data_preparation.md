@@ -96,7 +96,7 @@
 *   `MOCS val`: удалено 1 075 кадров.
 *   **Итого удалено:** **8 992 кадра**.
 
-Воспроизводимое выполнение реализовано в `scripts/dataset/downsample_excavator_dumptruck_groups.py`. Скрипт требует явный флаг `--apply`, принимает `--workspace`, `--fraction` и `--seed`, а все удалённые файлы записывает в `downsample_excavator_dumptruck_manifest.json`.
+Воспроизводимое выполнение реализовано в [`downsample_excavator_dumptruck_groups.py`](../../../scripts/dataset/downsample_excavator_dumptruck_groups.py). Скрипт требует явный флаг `--apply`, принимает `--workspace`, `--fraction` и `--seed`, а все удалённые файлы записывает в `downsample_excavator_dumptruck_manifest.json`.
 
 ### 6.2. Разрешение дубликатов
 Проанализировано 270 групп точных SHA-256-дубликатов:
@@ -105,7 +105,7 @@
 
 После дедупликации в merge-пространстве осталось **50 452 изображения** и **66 929 bbox-аннотаций**.
 
-Процедура разделена на три воспроизводимых шага: `audit_image_duplicates.py` формирует отчёт о дубликатах, `collapse_exact_duplicates.py` удаляет варианты с идентичной разметкой, а `resolve_duplicate_annotation_conflicts.py` разрешает оставшиеся конфликты bbox и классов.
+Процедура разделена на три воспроизводимых шага: [`audit_image_duplicates.py`](../../../scripts/dataset/audit_image_duplicates.py) формирует отчёт о дубликатах, [`collapse_exact_duplicates.py`](../../../scripts/dataset/collapse_exact_duplicates.py) удаляет варианты с идентичной разметкой, а [`resolve_duplicate_annotation_conflicts.py`](../../../scripts/dataset/resolve_duplicate_annotation_conflicts.py) разрешает оставшиеся конфликты bbox и классов.
 
 ---
 
@@ -127,4 +127,4 @@
 
 Проверка показала 0 точных SHA-256-дубликатов и 0 высокодостоверных визуально близких пар между Train и Validation.
 
-Исходные неразрывные группы создаёт `build_split_groups.py`. Затем `create_visual_component_split.py` объединяет группы, связанные high-confidence visual links, и формирует итоговый split; существующий output он заменяет только с явным `--overwrite`.
+Исходные неразрывные группы создаёт [`build_split_groups.py`](../../../scripts/dataset/build_split_groups.py). Затем [`create_visual_component_split.py`](../../../scripts/dataset/create_visual_component_split.py) объединяет группы, связанные high-confidence visual links, и формирует итоговый split; существующий output он заменяет только с явным `--overwrite`.
