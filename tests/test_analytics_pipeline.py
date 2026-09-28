@@ -370,6 +370,25 @@ def test_risk_does_not_mark_tiny_float_residue_as_overdue() -> None:
     assert (risk.remaining_work_hours, risk.required_speed, risk.is_overdue) == (0, 0, False)
 
 
+def test_calculate_merges_missing_working_hours_into_one_blind_spot() -> None:
+    """Consecutive absent facts become a single human-readable visual-data gap."""
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T08:15:00+03:00", excavator=1),
+            make_fact("2026-09-28T12:15:00+03:00"),
+        )
+    )
+
+    assert result.timeline.hours[0].has_observation is True
+    assert result.timeline.hours[-1].has_observation is True
+    assert result.data_quality.blind_spots == (
+        pytest.importorskip("control_point.analytics").BlindSpot(
+            starts_at=datetime.fromisoformat("2026-09-28T09:00:00+03:00"),
+            ends_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     ("facts", "error_message"),
     [

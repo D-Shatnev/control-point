@@ -2,6 +2,7 @@
 
 from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
+from control_point.analytics.data_quality import DataQualityCalculation
 from control_point.analytics.models import (
     ActiveStagesPatch,
     AllocationPatch,
@@ -9,6 +10,8 @@ from control_point.analytics.models import (
     AnalyticsResult,
     AnalyticsTimeline,
     BaselineStage,
+    BlindSpot,
+    DataQualityPatch,
     EquipmentFact,
     ProgressPatch,
     ResourceRequirement,
@@ -35,6 +38,9 @@ __all__ = [
     "AnalyticsResult",
     "AnalyticsTimeline",
     "BaselineStage",
+    "BlindSpot",
+    "DataQualityCalculation",
+    "DataQualityPatch",
     "EquipmentClass",
     "EquipmentFact",
     "ProgressCalculation",

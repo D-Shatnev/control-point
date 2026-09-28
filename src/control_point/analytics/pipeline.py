@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
+from control_point.analytics.data_quality import DataQualityCalculation
 from control_point.analytics.models import (
     AnalyticsInput,
     AnalyticsResult,
@@ -55,7 +56,11 @@ class AnalyticsPipeline:
             starts_at=first_observed_at,
             ends_at=last_observed_at,
             hours=tuple(
-                TimelineHour(window_start, hourly_counts.get(window_start, {}))
+                TimelineHour(
+                    window_start,
+                    hourly_counts.get(window_start, {}),
+                    window_start in hourly_counts,
+                )
                 for window_start in self._hourly_windows(first_window_start, last_window_start)
             ),
         )
@@ -74,6 +79,7 @@ class AnalyticsPipeline:
             allocation=allocation,
             progress=progress,
             risk=RiskCalculation().calculate(timeline, progress, calendar),
+            data_quality=DataQualityCalculation().calculate(timeline, calendar),
         )
 
     @staticmethod

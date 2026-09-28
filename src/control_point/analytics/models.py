@@ -116,10 +116,11 @@ class AnalyticsInput:
 
 @dataclass(frozen=True, slots=True)
 class TimelineHour:
-    """Confirmed machine hours derived from one observed hour window."""
+    """Confirmed machine hours and observation availability in one hour window."""
 
     starts_at: datetime
     confirmed_machine_hours: Mapping[EquipmentClass, float]
+    has_observation: bool
 
     def __post_init__(self) -> None:
         """Copy confirmed machine hours into an immutable snapshot."""
@@ -251,6 +252,25 @@ class RiskPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class BlindSpot:
+    """Contiguous working-time interval without visual observations."""
+
+    starts_at: datetime
+    ends_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DataQualityPatch:
+    """Visual-data availability issues detected in the project timeline."""
+
+    blind_spots: tuple[BlindSpot, ...]
+
+    def __post_init__(self) -> None:
+        """Freeze the blind-spot sequence passed by callers."""
+        object.__setattr__(self, "blind_spots", tuple(self.blind_spots))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
@@ -260,3 +280,4 @@ class AnalyticsResult:
     allocation: AllocationPatch
     progress: ProgressPatch
     risk: RiskPatch
+    data_quality: DataQualityPatch
