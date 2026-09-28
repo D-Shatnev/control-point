@@ -2,24 +2,30 @@
 
 from control_point.analytics.models import (
     AnalyticsInput,
+    AnalyticsResult,
+    AnalyticsTimeline,
     BaselineStage,
     EquipmentFact,
-    HourlyEquipmentSnapshot,
-    PreparedAnalytics,
+    KtiPatch,
     ResourceRequirement,
+    TimelineHour,
     WorkingSchedule,
 )
+from control_point.analytics.normalization import KtiNormalization
 from control_point.analytics.pipeline import AnalyticsPipeline
 from control_point.equipment import EquipmentClass
 
 __all__ = [
     "AnalyticsInput",
     "AnalyticsPipeline",
+    "AnalyticsResult",
+    "AnalyticsTimeline",
     "BaselineStage",
     "EquipmentClass",
     "EquipmentFact",
-    "HourlyEquipmentSnapshot",
-    "PreparedAnalytics",
+    "KtiNormalization",
+    "KtiPatch",
     "ResourceRequirement",
+    "TimelineHour",
     "WorkingSchedule",
 ]
