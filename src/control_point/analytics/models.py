@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from enum import StrEnum
 from types import MappingProxyType
 
 from control_point.equipment import EquipmentClass
@@ -270,6 +271,51 @@ class DataQualityPatch:
         object.__setattr__(self, "blind_spots", tuple(self.blind_spots))
 
 
+class StageStatus(StrEnum):
+    """Dashboard status for a construction stage based on resource analytics."""
+
+    UNTRACKED = "untracked"
+    COMPLETED = "completed"
+    GREEN = "green"
+    WARNING = "warning"
+    RED = "red"
+
+
+class StageStatusReason(StrEnum):
+    """Machine-readable explanation of a stage dashboard status."""
+
+    UNTRACKED = "untracked"
+    COMPLETED = "completed"
+    OVERDUE = "overdue"
+    DEADLINE_UNREACHABLE = "deadline_unreachable"
+    SPEED_EXCEEDED = "speed_exceeded"
+    SPEED_WARNING = "speed_warning"
+    ON_TRACK = "on_track"
+
+
+@dataclass(frozen=True, slots=True)
+class StageStatusInfo:
+    """Dashboard status paired with the rule that produced it."""
+
+    status: StageStatus
+    reason: StageStatusReason
+
+
+@dataclass(frozen=True, slots=True)
+class StatusPatch:
+    """Stage dashboard statuses and aggregated project health."""
+
+    by_stage: Mapping[int | str, StageStatusInfo]
+    global_health: StageStatus
+    project_progress_percent: float | None
+    current_stage_ids: tuple[int | str, ...]
+
+    def __post_init__(self) -> None:
+        """Copy stage statuses into an immutable mapping."""
+        object.__setattr__(self, "by_stage", MappingProxyType(dict(self.by_stage)))
+        object.__setattr__(self, "current_stage_ids", tuple(self.current_stage_ids))
+
+
 @dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
@@ -281,3 +327,4 @@ class AnalyticsResult:
     progress: ProgressPatch
     risk: RiskPatch
     data_quality: DataQualityPatch
+    status: StatusPatch

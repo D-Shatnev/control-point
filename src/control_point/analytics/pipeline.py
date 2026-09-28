@@ -19,6 +19,7 @@ from control_point.analytics.models import (
 from control_point.analytics.progress import ProgressCalculation
 from control_point.analytics.risk import RiskCalculation
 from control_point.analytics.stage_activity import ActiveStageResolution
+from control_point.analytics.status import StatusCalculation
 from control_point.equipment import EquipmentClass
 
 
@@ -72,14 +73,16 @@ class AnalyticsPipeline:
         allocation = ResourceAllocation().calculate(timeline, active_stages)
         calendar = WorkingCalendarCalculation().calculate(timeline)
         progress = ProgressCalculation().calculate(timeline, allocation)
+        risk = RiskCalculation().calculate(timeline, progress, calendar)
         return AnalyticsResult(
             timeline=timeline,
             calendar=calendar,
             active_stages=active_stages,
             allocation=allocation,
             progress=progress,
-            risk=RiskCalculation().calculate(timeline, progress, calendar),
+            risk=risk,
             data_quality=DataQualityCalculation().calculate(timeline, calendar),
+            status=StatusCalculation().calculate(timeline, progress, risk, active_stages),
         )
 
     @staticmethod
