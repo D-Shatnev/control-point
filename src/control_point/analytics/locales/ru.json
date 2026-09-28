@@ -1,0 +1,12 @@
+{
+    "untracked": "Спецтехника по плану не предусмотрена. Контроль машино-часов для этапа не применяется.",
+    "completed": "План по машино-часам выполнен. Дополнительное начисление техники этапу не требуется.",
+    "on_track": "Работы идут по графику. Текущая концентрация техники достаточна для завершения в срок.",
+    "overdue_single": "Дедлайн истёк {deadline}. Не выполнено {remaining_hours} маш-ч; основное отставание — {bottlenecks}: {bottleneck_hours} маш-ч. Дальнейшие работы требуют пересмотра сроков.",
+    "overdue_multiple": "Дедлайн истёк {deadline}. Не выполнено {remaining_hours} маш-ч; зоны отставания — {bottlenecks}: по {bottleneck_hours} маш-ч. Дальнейшие работы требуют пересмотра сроков.",
+    "deadline_unreachable": "Календарный тупик: до дедлайна не осталось рабочих смен по графику. Требуется продление графика или изменение режима работ.",
+    "speed_warning_single": "Умеренный дефицит темпа (+{delta_percent}% к плану). Зона риска — {bottlenecks}: не закрыто {bottleneck_hours} маш-ч.",
+    "speed_warning_multiple": "Умеренный дефицит темпа (+{delta_percent}% к плану). Зоны риска — {bottlenecks}: не закрыто по {bottleneck_hours} маш-ч.",
+    "speed_exceeded_single": "Критический срыв темпа (+{delta_percent}% к плану). Основное отставание формирует {bottlenecks}: {bottleneck_hours} из {remaining_hours} маш-ч остатка.",
+    "speed_exceeded_multiple": "Критический срыв темпа (+{delta_percent}% к плану). Основное отставание формируют {bottlenecks}: по {bottleneck_hours} из {remaining_hours} маш-ч остатка."
+}
