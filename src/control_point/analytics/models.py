@@ -108,3 +108,25 @@ class AnalyticsInput:
         stage_ids = [stage.id for stage in self.baseline_stages]
         if len(stage_ids) != len(set(stage_ids)):
             raise ValueError("baseline_stages must not repeat a stage id")
+
+
+@dataclass(frozen=True, slots=True)
+class HourlyEquipmentSnapshot:
+    """Maximum detected equipment counts within a single one-hour window."""
+
+    window_start: datetime
+    equipment_counts: Mapping[EquipmentClass, int]
+
+    def __post_init__(self) -> None:
+        """Copy counts into an immutable snapshot."""
+        object.__setattr__(self, "equipment_counts", MappingProxyType(dict(self.equipment_counts)))
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedAnalytics:
+    """Time-ordered, hourly aggregated input for subsequent analytics steps."""
+
+    project_id: int | str
+    timeline_start: datetime | None
+    timeline_end: datetime | None
+    hourly_equipment: tuple[HourlyEquipmentSnapshot, ...]
