@@ -5,13 +5,14 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
-from class_balancing import (
+from train_yolo import build_parser, run_training
+
+from control_point.detector.class_balancing import (
     ClassWeightedTrainerOptions,
     build_class_weighted_trainer,
     count_train_objects,
     load_dataset_names_and_train_labels,
 )
-from train_yolo import build_parser, run_training
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
