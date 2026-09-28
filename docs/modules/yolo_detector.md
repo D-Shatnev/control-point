@@ -3,7 +3,7 @@
 ## Импорт
 
 ```python
-from control_point.yolo_detector import YOLODetector
+from control_point.detector import YOLODetector
 ```
 
 ## Создание экземпляра детектора
