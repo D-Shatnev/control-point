@@ -182,9 +182,22 @@ class WorkingCalendarPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class ActiveStagesPatch:
+    """Baseline stages that overlap each hourly observation window."""
+
+    active_stage_ids_by_hour: Mapping[datetime, tuple[int | str, ...]]
+
+    def __post_init__(self) -> None:
+        """Copy stage identifiers into immutable, ordered hourly sequences."""
+        stage_ids = {window_start: tuple(ids) for window_start, ids in self.active_stage_ids_by_hour.items()}
+        object.__setattr__(self, "active_stage_ids_by_hour", MappingProxyType(stage_ids))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
     timeline: AnalyticsTimeline
     kti: KtiPatch
     calendar: WorkingCalendarPatch
+    active_stages: ActiveStagesPatch
