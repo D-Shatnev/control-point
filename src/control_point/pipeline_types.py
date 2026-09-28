@@ -7,6 +7,8 @@ from datetime import datetime, time
 
 import numpy as np
 
+from control_point.yolo_detector import Detection
+
 
 @dataclass(frozen=True, slots=True)
 class TimedPhoto:
@@ -48,13 +50,15 @@ class WorkingHours:
 
 
 @dataclass(frozen=True, slots=True)
-class TimedFact:
-    """Object counts aggregated for a single capture timestamp.
+class DetectedPhoto:
+    """A processed photo and its object detections.
 
     Attributes:
-        timestamp: Timestamp shared by the processed photos.
-        objects: Count of detected objects keyed by model class name.
+        image: Original three-channel image data passed to the detector.
+        timestamp: Capture timestamp of the processed photo.
+        detections: Objects detected in the photo.
     """
 
+    image: np.ndarray
     timestamp: datetime
-    objects: dict[str, int]
+    detections: list[Detection]

@@ -25,13 +25,14 @@ def test_pipeline_does_not_detect_objects_in_non_working_photos() -> None:
         Detection(class_id=0, class_name="excavator", confidence=0.9, bbox=(0.0, 0.0, 1.0, 1.0)),
     ]
 
-    facts = run_pipeline(
+    detected_photos = run_pipeline(
         [non_working_photo, working_photo],
         WorkingHours(start=time(8), end=time(17)),
         detector,
     )
 
-    assert [(fact.timestamp, fact.objects) for fact in facts] == [
-        (working_photo.timestamp, {"excavator": 1}),
-    ]
+    assert len(detected_photos) == 1
+    assert detected_photos[0].image is working_photo.image
+    assert detected_photos[0].timestamp == working_photo.timestamp
+    assert detected_photos[0].detections == detector.detect.return_value
     detector.detect.assert_called_once_with(working_photo.image)

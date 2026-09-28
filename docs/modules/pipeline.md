@@ -2,7 +2,7 @@
 
 ## Назначение
 
-[`run_pipeline()`](../../src/control_point/pipeline.py) последовательно фильтрует фотографии по ежедневным рабочим часам и запускает YOLO-детектор для оставшихся кадров. Результатом являются факты с количеством объектов для каждого точного таймстампа.
+[`run_pipeline()`](../../src/control_point/pipeline.py) последовательно фильтрует фотографии по ежедневным рабочим часам и запускает YOLO-детектор для оставшихся кадров. Результатом является отдельная обработанная фотография с полным списком детекций для каждого прошедшего фильтр кадра.
 
 ## Модели данных
 
@@ -11,7 +11,8 @@ from datetime import datetime, time
 
 import numpy as np
 
-from control_point.pipeline_types import TimedPhoto, WorkingHours
+from control_point.pipeline_types import DetectedPhoto, TimedPhoto, WorkingHours
+from control_point.yolo_detector import Detection
 
 photo = TimedPhoto(
     timestamp=datetime(2026, 9, 28, 10, 15),
@@ -20,7 +21,7 @@ photo = TimedPhoto(
 working_hours = WorkingHours(start=time(8), end=time(17))
 ```
 
-`TimedPhoto` содержит полный `datetime` и трёхканальное изображение NumPy. `TimedFact` содержит полный `timestamp` и словарь `objects` формата `dict[str, int]`.
+`TimedPhoto` содержит полный `datetime` и трёхканальное изображение NumPy. `DetectedPhoto` содержит исходное `image`, полный `timestamp` и `detections: list[Detection]`; каждая детекция включает класс, confidence и bounding box.
 
 ## Расписание
 
@@ -41,34 +42,37 @@ from control_point.pipeline import run_pipeline
 from control_point.yolo_detector import YOLODetector
 
 detector = YOLODetector(device="cpu")
-facts = run_pipeline([photo], working_hours, detector)
+detected_photos = run_pipeline([photo], working_hours, detector)
 
-for fact in facts:
-    print(fact.timestamp, fact.objects)
+for detected_photo in detected_photos:
+    print(detected_photo.timestamp, detected_photo.detections)
 ```
 
-Для одного снимка в `2026-09-28 10:15` с двумя экскаваторами и одним бетононасосом результат будет:
+Для одного снимка в `2026-09-28 10:15` с двумя экскаваторами и одним бетононасосом результат будет содержать три отдельные детекции:
 
 ```python
 [
-    TimedFact(
+    DetectedPhoto(
+        image=photo.image,
         timestamp=datetime(2026, 9, 28, 10, 15),
-        objects={"excavator": 2, "concrete_pump": 1},
+        detections=[
+            Detection(...),
+            Detection(...),
+            Detection(...),
+        ],
     ),
 ]
 ```
 
-## Агрегация одинаковых таймстампов
+## Порядок и одинаковые таймстампы
 
-Если на один и тот же точный `timestamp` приходит несколько фотографий, pipeline вызывает детектор для каждой фотографии и **суммирует** найденные объекты. Дедупликация объектов между фотографиями не выполняется.
+Pipeline вызывает детектор для каждой прошедшей фильтр фотографии и возвращает результат в том же порядке, в котором фотографии были переданы. Агрегация и дедупликация детекций не выполняются.
 
-Например, два кадра с `timestamp=datetime(2026, 9, 28, 10, 15)` и результатами `{"excavator": 1}` и `{"excavator": 2, "concrete_pump": 1}` создадут один факт:
+Например, два кадра с одинаковым `timestamp=datetime(2026, 9, 28, 10, 15)` создадут два объекта `DetectedPhoto`, каждый со своим исходным изображением и списком `detections`.
 
 ```python
-TimedFact(
-    timestamp=datetime(2026, 9, 28, 10, 15),
-    objects={"excavator": 3, "concrete_pump": 1},
-)
+[
+    DetectedPhoto(image=first_photo.image, timestamp=timestamp, detections=[...]),
+    DetectedPhoto(image=second_photo.image, timestamp=timestamp, detections=[...]),
+]
 ```
-
-Таймстампы сравниваются полностью, включая дату, секунды и микросекунды. Поэтому снимки разных дней с одинаковым временем суток не объединяются.

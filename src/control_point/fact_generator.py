@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Protocol
 
 import numpy as np
 
-from control_point.pipeline_types import TimedFact, TimedPhoto
+from control_point.pipeline_types import DetectedPhoto, TimedPhoto
 from control_point.yolo_detector import Detection
 
 
@@ -20,24 +18,21 @@ class Detector(Protocol):
         """Detect objects in an image."""
 
 
-def generate_facts(photos: Sequence[TimedPhoto], detector: Detector) -> list[TimedFact]:
-    """Detect and aggregate object counts for each exact photo timestamp.
+def generate_facts(photos: Sequence[TimedPhoto], detector: Detector) -> list[DetectedPhoto]:
+    """Detect objects in each photo without merging equal timestamps.
 
     Args:
         photos: Photos to process.
         detector: Initialized object detector.
 
     Returns:
-        Facts sorted chronologically. Counts from photos with equal timestamps
-        are summed rather than deduplicated.
+        Processed photos in the same order as the input sequence.
     """
-    counts_by_timestamp: defaultdict[datetime, Counter[str]] = defaultdict(Counter)
-    for photo in photos:
-        counts_by_timestamp[photo.timestamp].update(
-            detection.class_name for detection in detector.detect(photo.image)
-        )
-
     return [
-        TimedFact(timestamp=timestamp, objects=dict(counts))
-        for timestamp, counts in sorted(counts_by_timestamp.items())
+        DetectedPhoto(
+            image=photo.image,
+            timestamp=photo.timestamp,
+            detections=detector.detect(photo.image),
+        )
+        for photo in photos
     ]
