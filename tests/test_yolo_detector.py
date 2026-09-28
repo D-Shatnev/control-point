@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from control_point.yolo_detector import YOLODetector
+from control_point.detector import Detection, YOLODetector
 
 
 def test_detect_returns_plain_detection_data() -> None:
@@ -36,6 +36,7 @@ def test_detect_returns_plain_detection_data() -> None:
     detections = detector.detect(image)
 
     assert len(detections) == 1
+    assert isinstance(detections[0], Detection)
     assert detections[0].class_id == 1
     assert detections[0].class_name == "dump_truck"
     assert detections[0].confidence == 0.9

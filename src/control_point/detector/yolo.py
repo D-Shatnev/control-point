@@ -1,4 +1,4 @@
-"""Ultralytics YOLO detector."""
+"""YOLO detector implementation."""
 
 from __future__ import annotations
 
