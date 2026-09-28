@@ -31,9 +31,8 @@ class WorkingSchedule:
         if self.workday_start >= self.workday_end:
             raise ValueError("workday_start must be earlier than workday_end")
 
-    def is_working_day(self, day: date) -> bool:
+    def is_working_day(self, _day: date) -> bool:
         """Return whether the schedule applies on a date; currently every day works."""
-        del day
         return True
 
 
