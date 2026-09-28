@@ -31,9 +31,20 @@ class Project:
 
     id: int
     name: str
+    address: str
     working_hours: WorkingHours
-    context_text: str
+    context_json: str
+    created_at: datetime
 
+@dataclass(frozen=True, slots=True)
+class ProjectDocument:
+    """A construction project document with all internal representations."""
+    
+    id: int
+    project_id: int
+    name: str
+    document_type: str
+    jobs: str
 
 @dataclass(frozen=True, slots=True)
 class ProjectStage:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -27,7 +27,7 @@ class Database:
             connection.executescript(schema_path.read_text(encoding="utf-8"))
 
     @contextmanager
-    def connection(self) -> Iterator[sqlite3.Connection]:
+    def connection(self) -> Generator[sqlite3.Connection]:
         """Yield a configured connection and close it after the transaction."""
         connection = sqlite3.connect(self.path)
         connection.row_factory = sqlite3.Row

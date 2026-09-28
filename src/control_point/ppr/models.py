@@ -184,6 +184,4 @@ class PPR(Temporal):
     """Проект производства работ."""
     name: str
     document_type: PPRType = PPRType.UNKNOWN
-    object_name: str | None = None
-    object_type: ObjectType | None = None
     jobs: list[Job] = []
