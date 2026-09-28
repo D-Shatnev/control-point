@@ -4,7 +4,6 @@ from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     ActiveStagesPatch,
-    AllocationConflict,
     AllocationPatch,
     AnalyticsInput,
     AnalyticsResult,
@@ -24,7 +23,6 @@ from control_point.equipment import EquipmentClass
 __all__ = [
     "ActiveStageResolution",
     "ActiveStagesPatch",
-    "AllocationConflict",
     "AllocationPatch",
     "AnalyticsInput",
     "AnalyticsPipeline",

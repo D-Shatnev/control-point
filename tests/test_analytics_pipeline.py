@@ -124,8 +124,8 @@ def test_calculate_resolves_stages_that_overlap_each_hour() -> None:
     }
 
 
-def test_calculate_allocates_unique_resources_and_records_unplanned_and_conflicts() -> None:
-    """Only one matching active stage receives a resource before risk resolution exists."""
+def test_calculate_allocates_resources_by_class_risk_and_records_unplanned() -> None:
+    """Conflicting resource goes to the stage with the greater class-specific risk."""
     excavation = BaselineStage(
         id=1,
         name="Excavation",
@@ -148,13 +148,72 @@ def test_calculate_allocates_unique_resources_and_records_unplanned_and_conflict
         )
     )
 
-    assert result.allocation.allocated_machine_hours_by_stage == {1: {EquipmentClass.EXCAVATOR: 2}}
+    assert result.allocation.allocated_machine_hours_by_stage == {
+        1: {EquipmentClass.EXCAVATOR: 2},
+        2: {EquipmentClass.EXCAVATOR: 1},
+    }
     assert len(result.allocation.unplanned_resources) == 2
     assert {resource.equipment_class for resource in result.allocation.unplanned_resources} == {
         EquipmentClass.DUMP_TRUCK
     }
-    assert len(result.allocation.conflicts) == 1
-    assert result.allocation.conflicts[0].candidate_stage_ids == (1, 2)
+
+
+def test_calculate_spills_capped_high_risk_demand_to_next_stage() -> None:
+    """A satisfied high-risk stage cannot retain resource needed by another stage."""
+    first_stage = BaselineStage(
+        id=1,
+        name="Small excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T10:15:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.MOBILE_CRANE, 0.3),),
+    )
+    second_stage = BaselineStage(
+        id=2,
+        name="Large excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T11:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.MOBILE_CRANE, 1),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", mobile_crane=1),
+            baseline_stages=(first_stage, second_stage),
+        )
+    )
+
+    assert result.allocation.allocated_machine_hours_by_stage == {
+        1: {EquipmentClass.MOBILE_CRANE: 0.3},
+        2: {EquipmentClass.MOBILE_CRANE: 0.7},
+    }
+
+
+def test_calculate_splits_resource_between_equal_risk_stages() -> None:
+    """Stages with equal class-specific Nreq receive equal parts of the resource."""
+    first_stage = BaselineStage(
+        id=1,
+        name="Excavation A",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T11:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.MOBILE_CRANE, 1),),
+    )
+    second_stage = BaselineStage(
+        id=2,
+        name="Excavation B",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T11:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.MOBILE_CRANE, 1),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", mobile_crane=1),
+            baseline_stages=(first_stage, second_stage),
+        )
+    )
+
+    assert result.allocation.allocated_machine_hours_by_stage == {
+        1: {EquipmentClass.MOBILE_CRANE: 0.5},
+        2: {EquipmentClass.MOBILE_CRANE: 0.5},
+    }
 
 
 @pytest.mark.parametrize(

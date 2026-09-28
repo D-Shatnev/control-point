@@ -187,22 +187,11 @@ class UnplannedResource:
 
 
 @dataclass(frozen=True, slots=True)
-class AllocationConflict:
-    """Confirmed resource that multiple active stages require in the same hour."""
-
-    window_start: datetime
-    equipment_class: EquipmentClass
-    machine_hours: float
-    candidate_stage_ids: tuple[int | str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class AllocationPatch:
-    """Allocated confirmed machine hours plus resources requiring resolution."""
+    """Confirmed machine hours allocated to stages and unplanned resources."""
 
     allocated_machine_hours_by_stage: Mapping[int | str, Mapping[EquipmentClass, float]]
     unplanned_resources: tuple[UnplannedResource, ...]
-    conflicts: tuple[AllocationConflict, ...]
 
     def __post_init__(self) -> None:
         """Copy allocation mappings and issue sequences into immutable structures."""
@@ -212,7 +201,6 @@ class AllocationPatch:
         }
         object.__setattr__(self, "allocated_machine_hours_by_stage", MappingProxyType(allocated_hours))
         object.__setattr__(self, "unplanned_resources", tuple(self.unplanned_resources))
-        object.__setattr__(self, "conflicts", tuple(self.conflicts))
 
 
 @dataclass(frozen=True, slots=True)

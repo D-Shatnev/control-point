@@ -24,30 +24,29 @@ class WorkingCalendarCalculation:
                 for hour in timeline.hours
             },
             available_hours_to_deadline_by_stage={
-                stage.id: self._available_hours(as_of, stage.starts_at, stage.deadline_at, timeline)
+                stage.id: self.available_hours_between(
+                    timeline,
+                    max(as_of, stage.starts_at) if as_of is not None else stage.starts_at,
+                    stage.deadline_at,
+                )
                 for stage in timeline.baseline_stages
             },
         )
 
     @classmethod
-    def _available_hours(
+    def available_hours_between(
         cls,
-        as_of: datetime | None,
-        stage_starts_at: datetime,
-        deadline_at: datetime,
         timeline: AnalyticsTimeline,
+        interval_start: datetime,
+        interval_end: datetime,
     ) -> float:
-        """Calculate working-time intersection from last fact or stage start to deadline."""
-        if as_of is None:
-            return 0.0
-
-        interval_start = max(as_of, stage_starts_at)
-        if interval_start >= deadline_at:
+        """Calculate working-time intersection between two exact timestamps."""
+        if interval_start >= interval_end:
             return 0.0
 
         available_hours = 0.0
         current_date = interval_start.date()
-        while current_date <= deadline_at.date():
+        while current_date <= interval_end.date():
             if timeline.working_schedule.is_working_day(current_date):
                 shift_start, shift_end = cls._shift_bounds(
                     current_date,
@@ -55,7 +54,7 @@ class WorkingCalendarCalculation:
                     timeline,
                 )
                 overlap_start = max(interval_start, shift_start)
-                overlap_end = min(deadline_at, shift_end)
+                overlap_end = min(interval_end, shift_end)
                 if overlap_start < overlap_end:
                     available_hours += (overlap_end - overlap_start).total_seconds() / 3600
             current_date += timedelta(days=1)
