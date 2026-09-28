@@ -7,6 +7,7 @@ import pytest
 from control_point.analytics import (
     AnalyticsInput,
     AnalyticsPipeline,
+    BaselineStage,
     EquipmentFact,
     KtiNormalization,
     WorkingSchedule,
@@ -23,12 +24,12 @@ def make_fact(observed_at: str, **counts: int) -> EquipmentFact:
     )
 
 
-def make_input(*facts: EquipmentFact) -> AnalyticsInput:
+def make_input(*facts: EquipmentFact, baseline_stages: tuple[BaselineStage, ...] = ()) -> AnalyticsInput:
     """Create a minimal calculator input focused on raw equipment facts."""
     return AnalyticsInput(
         project_id=7,
         working_schedule=WorkingSchedule(time(8), time(20)),
-        baseline_stages=(),
+        baseline_stages=baseline_stages,
         equipment_facts=facts,
     )
 
@@ -59,6 +60,8 @@ def test_build_timeline_orders_unordered_facts_and_includes_empty_hours() -> Non
 
     assert [hour.starts_at.hour for hour in timeline.hours] == [10, 11, 12]
     assert timeline.hours[1].physical_equipment_counts == {}
+    assert timeline.starts_at == datetime.fromisoformat("2026-09-28T10:15:00+03:00")
+    assert timeline.ends_at == datetime.fromisoformat("2026-09-28T12:15:00+03:00")
 
 
 def test_kti_normalization_converts_physical_counts_to_normative_machine_hours() -> None:
@@ -78,6 +81,60 @@ def test_calculate_builds_timeline_and_applies_kti_normalization() -> None:
     assert result.timeline.hours[0].physical_equipment_counts == {EquipmentClass.EXCAVATOR: 3}
     assert result.kti.normative_machine_hours_by_hour[result.timeline.hours[0].starts_at] == {
         EquipmentClass.EXCAVATOR: 4.0
+    }
+
+
+def test_calculate_marks_working_hours_and_available_stage_time() -> None:
+    """Calendar uses the daily shift and exact last observation as its reference."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-29T12:00:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T07:15:00+03:00", excavator=1),
+            make_fact("2026-09-28T18:47:00+03:00", excavator=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    assert result.calendar.is_working_by_hour[datetime.fromisoformat("2026-09-28T07:00:00+03:00")] is False
+    assert result.calendar.is_working_by_hour[datetime.fromisoformat("2026-09-28T08:00:00+03:00")] is True
+    assert result.calendar.as_of == datetime.fromisoformat("2026-09-28T18:47:00+03:00")
+    assert result.calendar.available_hours_to_deadline_by_stage[1] == pytest.approx(5 + 13 / 60)
+
+
+def test_calculate_resolves_stages_that_overlap_each_hour() -> None:
+    """A stage is active when any portion of its interval overlaps the hour."""
+    first_stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:15:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T11:00:00+03:00"),
+        resource_requirements=(),
+    )
+    second_stage = BaselineStage(
+        id=2,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T10:45:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:30:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", excavator=1),
+            make_fact("2026-09-28T12:15:00+03:00", excavator=1),
+            baseline_stages=(first_stage, second_stage),
+        )
+    )
+
+    assert result.active_stages.active_stage_ids_by_hour == {
+        datetime.fromisoformat("2026-09-28T10:00:00+03:00"): (1, 2),
+        datetime.fromisoformat("2026-09-28T11:00:00+03:00"): (2,),
+        datetime.fromisoformat("2026-09-28T12:00:00+03:00"): (2,),
     }
 
 
