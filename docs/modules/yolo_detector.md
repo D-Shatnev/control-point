@@ -44,7 +44,7 @@ def process_frame(frame: np.ndarray) -> None:
 
 ## Детекция объектов
 
-Передавайте трёхканальное изображение NumPy с формой `(height, width, 3)`. Принимаются BGR-изображения из OpenCV и RGB-изображения.
+Передавайте трёхканальный NumPy-массив `uint8` с формой `(height, width, 3)`. По умолчанию `detect()` ожидает BGR-изображение - формат кадров из OpenCV.
 
 ```python
 import cv2
@@ -55,6 +55,14 @@ if image is None:
 
 detections = detector.detect(image)
 ```
+
+Для RGB-изображений, например полученных через Pillow или `imageio`, явно укажите порядок каналов. Детектор преобразует изображение в BGR перед инференсом:
+
+```python
+detections = detector.detect(rgb_image, color_space="RGB")
+```
+
+Четырёхканальные (BGRA/RGBA), одноканальные и массивы с типом, отличным от `uint8`, не поддерживаются.
 
 `detect()` возвращает список объектов `Detection`. Поле `bbox` содержит пиксельные координаты в порядке `(xmin, ymin, xmax, ymax)`.
 
