@@ -55,6 +55,7 @@ AnalyticsResult
 | [Качество данных](analytics/analytics_data_quality.md) | `DataQualityPatch` | Обнаруживает объединённые слепые зоны камеры. |
 | [Статусы](analytics/analytics_status.md) | `StatusPatch` | Причины статусов этапов, общий процент и здоровье проекта. |
 | [Insights](analytics/analytics_insights.md) | `InsightPatch` | Короткие диагностические объяснения статусов и bottleneck-техники. |
+| [Presentation](analytics/analytics_presentation.md) | `AnalyticsDashboard` | Финальный JSON-совместимый DTO для фронтенда. |
 
 ## Единицы измерения
 
