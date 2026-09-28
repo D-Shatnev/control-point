@@ -15,17 +15,15 @@ import torch.nn as nn
 from PIL import Image
 from torchvision import models, transforms
 
+from src.constants import TABLES_DETECTOR_DEVICE
+
 
 log = logging.getLogger(__name__)
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-# Разрешение, на котором обучалась модель
+DEVICE = torch.device(TABLES_DETECTOR_DEVICE)
 IMAGE_SIZE = 384
-
-# DPI рендера PDF. Должен быть таким, чтобы после ресайза
-# до IMAGE_SIZE детали таблицы сохранялись.
 DEFAULT_DPI = 200
+
 
 class TableClassifier:
     """Обёртка над обученной моделью."""
@@ -41,17 +39,19 @@ class TableClassifier:
         self.model.to(DEVICE)
         self.model.eval()
 
-        self.transform = transforms.Compose([
-            transforms.Resize(
-                (self.image_size, self.image_size),
-                antialias=True,
-            ),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=[0.485, 0.456, 0.406],
-                std=[0.229, 0.224, 0.225],
-            ),
-        ])
+        self.transform = transforms.Compose(
+            [
+                transforms.Resize(
+                    (self.image_size, self.image_size),
+                    antialias=True,
+                ),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=[0.485, 0.456, 0.406],
+                    std=[0.229, 0.224, 0.225],
+                ),
+            ]
+        )
 
         self.has_table_idx = self.classes.index("has_table")
 
@@ -100,10 +100,6 @@ def detect_tables_in_pdf(
 
     Returns:
         dict[int, bool]: карта {номер страницы (1-indexed): has_table}.
-
-    Пример:
-        >>> detect_tables_in_pdf("table_classifier.pt", "PPR.pdf")
-        {1: False, 2: False, ..., 21: True, 22: True, ..., 57: True, ...}
     """
     model_path = Path(model_path)
     pdf_path = Path(pdf_path)
@@ -113,28 +109,19 @@ def detect_tables_in_pdf(
     if not pdf_path.exists():
         raise FileNotFoundError(f"PDF не найден: {pdf_path}")
 
-    log.info(f"Загружаю модель: {model_path}")
     clf = TableClassifier(model_path)
-    log.info(f"Классы: {clf.classes}, image_size: {clf.image_size}")
 
     result: dict[int, bool] = {}
 
     doc = pymupdf.open(pdf_path)
     try:
         total = len(doc)
-        log.info(f"PDF: {pdf_path.name}, страниц: {total}, DPI: {dpi}")
-
         for page_num in range(total):
             image_bytes = _render_page(doc, page_num, dpi)
-            has_table, confidence = clf.predict(image_bytes)
-            print(page_num + 1, has_table, confidence)
+            has_table, _ = clf.predict(image_bytes)
             result[page_num + 1] = has_table
 
     finally:
         doc.close()
-
-    n_with = sum(1 for v in result.values() if v)
-    n_without = len(result) - n_with
-    log.info(f"Готово: {n_with} страниц с таблицами, {n_without} без")
 
     return result

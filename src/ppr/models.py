@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, computed_field, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, computed_field, field_serializer, field_validator, WithJsonSchema
 
 
 # ============================================================
@@ -38,6 +39,11 @@ class Unit:
 
     def __hash__(self) -> int:
         return hash(self.label)
+
+UnitField = Annotated[
+    Unit,
+    WithJsonSchema({"type": "string", "examples": ["м³", "м²", "шт."]}),
+]
 
 
 class Units:
@@ -154,13 +160,13 @@ class Allocation(UnitMixin, Temporal):
     resource_name: str
     resource_kind: ResourceKind
     quantity: float | None = None
-    unit: Unit
+    unit: UnitField
 
 
 class Task(UnitMixin, Temporal):
     """Операция внутри вида работ."""
     name: str
-    unit: Unit
+    unit: UnitField
     volume: float | None = None
     measure_multiplier: float | None = None 
     sequence_order: int | None = None

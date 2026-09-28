@@ -9,15 +9,15 @@ from src.vlm.errors import VLMError
 
 class VLMClient:
     """
-    Клиент для работы с VLM через ProxyAPI.
+    Клиент для работы с VLM.
     Поддерживает текст и изображения (base64).
     """
 
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.proxyapi.ru/v1/chat/completions",
-        model: str = "google/gemini-2.5-flash-lite",
+        base_url: str,
+        model: str,
         timeout: int = 120,
     ):
         self.api_key = api_key

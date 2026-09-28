@@ -1,15 +1,17 @@
 from pathlib import Path
 from pydantic_ai import UsageLimits
 from pydantic_ai.exceptions import UsageLimitExceeded
-from src.ppr.extractor.utils import detect_tables_in_pdf
-from src.constants import TABLES_DETECTION_MODEL_PATH
 
+from src.constants import TABLES_DETECTION_MODEL_PATH
 from src.ppr.extractor.agent import PPR, PPRDeps, get_agent
+from src.ppr.extractor.tables_detector import detect_tables_in_pdf
+
 
 class PPRExtractor:
     @staticmethod
-    async def parse_ppr(self, pdf_path: Path) -> PPR | None:
+    async def parse_ppr(pdf_path: Path|str) -> PPR | None:
         """Запускает агента на PDF и возвращает PPR (или None при превышении лимита)."""
+        pdf_path = Path(pdf_path)
         agent = get_agent()
 
         tables_map = detect_tables_in_pdf(
@@ -18,7 +20,7 @@ class PPRExtractor:
         )
 
         deps = PPRDeps(pdf_path=pdf_path, tables_map=tables_map)
-        limits = UsageLimits(tool_calls_limit=20)
+        limits = UsageLimits(tool_calls_limit=15)
 
         try:
             result = await agent.run(
@@ -28,5 +30,5 @@ class PPRExtractor:
             )
         except UsageLimitExceeded as e:
             return None
-        
+
         return result.output
