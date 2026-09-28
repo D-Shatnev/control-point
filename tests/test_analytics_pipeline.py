@@ -9,11 +9,9 @@ from control_point.analytics import (
     AnalyticsPipeline,
     BaselineStage,
     EquipmentFact,
-    KtiNormalization,
     ResourceRequirement,
     WorkingSchedule,
 )
-from control_point.analytics.settings import KTI_ENVIRONMENT_VARIABLE
 from control_point.equipment import EquipmentClass
 
 
@@ -44,7 +42,7 @@ def test_build_timeline_keeps_per_class_maximum_inside_an_hour() -> None:
         )
     )
 
-    assert timeline.hours[0].physical_equipment_counts == {
+    assert timeline.hours[0].confirmed_machine_hours == {
         EquipmentClass.EXCAVATOR: 2,
         EquipmentClass.DUMP_TRUCK: 3,
     }
@@ -60,29 +58,16 @@ def test_build_timeline_orders_unordered_facts_and_includes_empty_hours() -> Non
     )
 
     assert [hour.starts_at.hour for hour in timeline.hours] == [10, 11, 12]
-    assert timeline.hours[1].physical_equipment_counts == {}
+    assert timeline.hours[1].confirmed_machine_hours == {}
     assert timeline.starts_at == datetime.fromisoformat("2026-09-28T10:15:00+03:00")
     assert timeline.ends_at == datetime.fromisoformat("2026-09-28T12:15:00+03:00")
 
 
-def test_kti_normalization_converts_physical_counts_to_normative_machine_hours() -> None:
-    """KTI conversion preserves each hour and divides every class count by KTI."""
-    timeline = AnalyticsPipeline().build_timeline(make_input(make_fact("2026-09-28T10:15:00+03:00", excavator=2)))
-
-    patch = KtiNormalization(kti=0.75).calculate(timeline)
-
-    assert patch.kti == 0.75
-    assert patch.normative_machine_hours_by_hour[timeline.hours[0].starts_at] == {EquipmentClass.EXCAVATOR: 2 / 0.75}
-
-
-def test_calculate_builds_timeline_and_applies_kti_normalization() -> None:
-    """The full entry point composes the base timeline with every enabled patch."""
+def test_calculate_builds_timeline_with_confirmed_machine_hours() -> None:
+    """The full entry point retains confirmed machine hours without conversion."""
     result = AnalyticsPipeline().calculate(make_input(make_fact("2026-09-28T10:15:00+03:00", excavator=3)))
 
-    assert result.timeline.hours[0].physical_equipment_counts == {EquipmentClass.EXCAVATOR: 3}
-    assert result.kti.normative_machine_hours_by_hour[result.timeline.hours[0].starts_at] == {
-        EquipmentClass.EXCAVATOR: 4.0
-    }
+    assert result.timeline.hours[0].confirmed_machine_hours == {EquipmentClass.EXCAVATOR: 3}
 
 
 def test_calculate_marks_working_hours_and_available_stage_time() -> None:
@@ -163,31 +148,13 @@ def test_calculate_allocates_unique_resources_and_records_unplanned_and_conflict
         )
     )
 
-    assert result.allocation.allocated_machine_hours_by_stage == {1: {EquipmentClass.EXCAVATOR: 2 / 0.75}}
+    assert result.allocation.allocated_machine_hours_by_stage == {1: {EquipmentClass.EXCAVATOR: 2}}
     assert len(result.allocation.unplanned_resources) == 2
     assert {resource.equipment_class for resource in result.allocation.unplanned_resources} == {
         EquipmentClass.DUMP_TRUCK
     }
     assert len(result.allocation.conflicts) == 1
     assert result.allocation.conflicts[0].candidate_stage_ids == (1, 2)
-
-
-def test_pipeline_loads_kti_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The environment overrides the default KTI when a pipeline is created."""
-    monkeypatch.setenv(KTI_ENVIRONMENT_VARIABLE, "0.8")
-
-    timeline = AnalyticsPipeline().build_timeline(make_input(make_fact("2026-09-28T10:15:00+03:00", excavator=1)))
-
-    assert KtiNormalization().calculate(timeline).kti == 0.8
-
-
-@pytest.mark.parametrize("raw_kti", ["invalid", "0", "1.1", "-0.1"])
-def test_pipeline_rejects_invalid_environment_kti(monkeypatch: pytest.MonkeyPatch, raw_kti: str) -> None:
-    """Invalid configuration must fail before a calculation can start."""
-    monkeypatch.setenv(KTI_ENVIRONMENT_VARIABLE, raw_kti)
-
-    with pytest.raises(ValueError):
-        KtiNormalization()
 
 
 @pytest.mark.parametrize(

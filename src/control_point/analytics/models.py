@@ -116,14 +116,14 @@ class AnalyticsInput:
 
 @dataclass(frozen=True, slots=True)
 class TimelineHour:
-    """Physical equipment maxima observed within a single one-hour window."""
+    """Confirmed machine hours derived from one observed hour window."""
 
     starts_at: datetime
-    physical_equipment_counts: Mapping[EquipmentClass, int]
+    confirmed_machine_hours: Mapping[EquipmentClass, float]
 
     def __post_init__(self) -> None:
-        """Copy physical counts into an immutable snapshot."""
-        object.__setattr__(self, "physical_equipment_counts", MappingProxyType(dict(self.physical_equipment_counts)))
+        """Copy confirmed machine hours into an immutable snapshot."""
+        object.__setattr__(self, "confirmed_machine_hours", MappingProxyType(dict(self.confirmed_machine_hours)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,22 +145,6 @@ class AnalyticsTimeline:
         """Freeze the stage and hour sequences passed by callers."""
         object.__setattr__(self, "baseline_stages", tuple(self.baseline_stages))
         object.__setattr__(self, "hours", tuple(self.hours))
-
-
-@dataclass(frozen=True, slots=True)
-class KtiPatch:
-    """Normative machine hours calculated from physical hourly observations."""
-
-    kti: float
-    normative_machine_hours_by_hour: Mapping[datetime, Mapping[EquipmentClass, float]]
-
-    def __post_init__(self) -> None:
-        """Copy nested machine-hour mappings into an immutable patch."""
-        normalized_hours = {
-            window_start: MappingProxyType(dict(machine_hours))
-            for window_start, machine_hours in self.normative_machine_hours_by_hour.items()
-        }
-        object.__setattr__(self, "normative_machine_hours_by_hour", MappingProxyType(normalized_hours))
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +179,7 @@ class ActiveStagesPatch:
 
 @dataclass(frozen=True, slots=True)
 class UnplannedResource:
-    """Normative resource observed when no active stage requires its class."""
+    """Confirmed resource observed when no active stage requires its class."""
 
     window_start: datetime
     equipment_class: EquipmentClass
@@ -204,7 +188,7 @@ class UnplannedResource:
 
 @dataclass(frozen=True, slots=True)
 class AllocationConflict:
-    """Normative resource that multiple active stages require in the same hour."""
+    """Confirmed resource that multiple active stages require in the same hour."""
 
     window_start: datetime
     equipment_class: EquipmentClass
@@ -214,7 +198,7 @@ class AllocationConflict:
 
 @dataclass(frozen=True, slots=True)
 class AllocationPatch:
-    """Allocated normative hours plus resources requiring later resolution."""
+    """Allocated confirmed machine hours plus resources requiring resolution."""
 
     allocated_machine_hours_by_stage: Mapping[int | str, Mapping[EquipmentClass, float]]
     unplanned_resources: tuple[UnplannedResource, ...]
@@ -236,7 +220,6 @@ class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
     timeline: AnalyticsTimeline
-    kti: KtiPatch
     calendar: WorkingCalendarPatch
     active_stages: ActiveStagesPatch
     allocation: AllocationPatch

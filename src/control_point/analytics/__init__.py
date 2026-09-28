@@ -11,14 +11,12 @@ from control_point.analytics.models import (
     AnalyticsTimeline,
     BaselineStage,
     EquipmentFact,
-    KtiPatch,
     ResourceRequirement,
     TimelineHour,
     UnplannedResource,
     WorkingCalendarPatch,
     WorkingSchedule,
 )
-from control_point.analytics.normalization import KtiNormalization
 from control_point.analytics.pipeline import AnalyticsPipeline
 from control_point.analytics.stage_activity import ActiveStageResolution
 from control_point.equipment import EquipmentClass
@@ -35,8 +33,6 @@ __all__ = [
     "BaselineStage",
     "EquipmentClass",
     "EquipmentFact",
-    "KtiNormalization",
-    "KtiPatch",
     "ResourceAllocation",
     "ResourceRequirement",
     "TimelineHour",

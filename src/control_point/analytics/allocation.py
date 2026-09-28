@@ -9,7 +9,6 @@ from control_point.analytics.models import (
     AllocationConflict,
     AllocationPatch,
     AnalyticsTimeline,
-    KtiPatch,
     UnplannedResource,
 )
 from control_point.equipment import EquipmentClass
@@ -21,7 +20,6 @@ class ResourceAllocation:
     def calculate(
         self,
         timeline: AnalyticsTimeline,
-        kti: KtiPatch,
         active_stages: ActiveStagesPatch,
     ) -> AllocationPatch:
         """Return allocations and preserve ambiguous or unplanned resources explicitly."""
@@ -30,9 +28,9 @@ class ResourceAllocation:
         unplanned_resources: list[UnplannedResource] = []
         conflicts: list[AllocationConflict] = []
 
-        for window_start, machine_hours_by_class in kti.normative_machine_hours_by_hour.items():
-            active_stage_ids = active_stages.active_stage_ids_by_hour[window_start]
-            for equipment_class, machine_hours in machine_hours_by_class.items():
+        for hour in timeline.hours:
+            active_stage_ids = active_stages.active_stage_ids_by_hour[hour.starts_at]
+            for equipment_class, machine_hours in hour.confirmed_machine_hours.items():
                 candidates = tuple(
                     stage_id
                     for stage_id in active_stage_ids
@@ -42,9 +40,9 @@ class ResourceAllocation:
                     stage_id = candidates[0]
                     allocated[stage_id][equipment_class] = allocated[stage_id].get(equipment_class, 0.0) + machine_hours
                 elif not candidates:
-                    unplanned_resources.append(UnplannedResource(window_start, equipment_class, machine_hours))
+                    unplanned_resources.append(UnplannedResource(hour.starts_at, equipment_class, machine_hours))
                 else:
-                    conflicts.append(AllocationConflict(window_start, equipment_class, machine_hours, candidates))
+                    conflicts.append(AllocationConflict(hour.starts_at, equipment_class, machine_hours, candidates))
 
         return AllocationPatch(
             allocated_machine_hours_by_stage=allocated,
