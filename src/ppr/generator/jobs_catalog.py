@@ -1,11 +1,8 @@
 import csv
 import re
-from pathlib import Path
 from difflib import SequenceMatcher
 
 from src.constants import JOBS_CATALOG_PATH
-
-_CATALOG: list[tuple[str, str]] | None = None
 
 
 def _normalize(text: str) -> str:
@@ -17,9 +14,11 @@ def _normalize(text: str) -> str:
 
 def _load_catalog() -> list[tuple[str, str]]:
     """Читает csv, возвращает список (code, name)."""
-    global _CATALOG
-    if _CATALOG is not None:
-        return _CATALOG
+    if not hasattr(_load_catalog, "catalog"):
+        _load_catalog.catalog = None
+        
+    if _load_catalog.catalog is not None:
+        return _load_catalog.catalog
 
     rows: list[tuple[str, str]] = []
     with open(JOBS_CATALOG_PATH, "r", encoding="utf-8") as f:
@@ -32,7 +31,7 @@ def _load_catalog() -> list[tuple[str, str]]:
             if code and name:
                 rows.append((code, name))
 
-    _CATALOG = rows
+    _load_catalog.catalog = rows
     return rows
 
 
@@ -64,10 +63,10 @@ def _find_best_match(job_name: str) -> tuple[str, str] | None:
 def _build_hierarchy(code: str) -> list[tuple[str, str]]:
     """
     Возвращает путь от корня до указанного кода.
-    12.3.4.2 → [(12, ...), (12.3, ...), (12.3.4, ...), (12.3.4.2, ...)]
+    12.3.4.2 -> [(12, ...), (12.3, ...), (12.3.4, ...), (12.3.4.2, ...)]
     """
     catalog = _load_catalog()
-    code_to_name = {c: n for c, n in catalog}
+    code_to_name = dict(catalog)
 
     parts = code.split(".")
     path: list[tuple[str, str]] = []

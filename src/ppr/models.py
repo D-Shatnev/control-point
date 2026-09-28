@@ -162,7 +162,7 @@ class Task(UnitMixin, Temporal):
     name: str
     unit: Unit
     volume: float | None = None
-    measure_multiplier: float = 1.0 
+    measure_multiplier: float | None = None 
     sequence_order: int | None = None
     allocations: list[Allocation] = []
 

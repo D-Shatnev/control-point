@@ -1,4 +1,3 @@
-# geometry.py
 """
 Расчёт базовой геометрии объекта.
 
@@ -17,14 +16,8 @@
     Специфичные параметры (шаг свай, шаг колонн, диаметры) — не считаются.
 """
 
-from math import ceil
-
 from pydantic import BaseModel, Field, ConfigDict
 
-
-# ============================================================
-# Профиль объекта
-# ============================================================
 
 class ObjectProfile(BaseModel):
     """Параметры объекта для расчёта геометрии."""
@@ -57,10 +50,6 @@ class ObjectProfile(BaseModel):
     roof_slope_coef: float = Field(default=1.05, ge=1.0)
 
 
-# ============================================================
-# Участок
-# ============================================================
-
 def site_area(p: ObjectProfile) -> float:
     """Площадь участка, м²."""
     return p.site_length_m * p.site_width_m
@@ -70,10 +59,6 @@ def site_perimeter(p: ObjectProfile) -> float:
     """Периметр участка, м."""
     return 2 * (p.site_length_m + p.site_width_m)
 
-
-# ============================================================
-# Здание
-# ============================================================
 
 def building_footprint_area(p: ObjectProfile) -> float:
     """Площадь пятна застройки, м²."""
@@ -95,10 +80,6 @@ def building_height(p: ObjectProfile) -> float:
     return p.floors * p.floor_height_m
 
 
-# ============================================================
-# Котлован
-# ============================================================
-
 def pit_area(p: ObjectProfile) -> float:
     """Площадь дна котлована, м² (с запасом 5% на крепление)."""
     return building_footprint_area(p) * 1.05
@@ -108,10 +89,6 @@ def pit_volume(p: ObjectProfile) -> float:
     """Объём котлована, м³."""
     return pit_area(p) * p.pit_depth_m * p.pit_slope_coef
 
-
-# ============================================================
-# Земляные работы
-# ============================================================
 
 def excavation_volume(p: ObjectProfile) -> float:
     """Объём разработки грунта, м³."""
@@ -134,10 +111,6 @@ def compaction_volume(p: ObjectProfile) -> float:
     return backfill_volume(p) + pit_area(p) * 0.3
 
 
-# ============================================================
-# Фундамент
-# ============================================================
-
 def foundation_slab_volume(p: ObjectProfile) -> float:
     """Объём фундаментной плиты, м³."""
     return building_footprint_area(p) * p.foundation_slab_thickness_m
@@ -158,18 +131,10 @@ def sand_base_volume(p: ObjectProfile) -> float:
     return building_footprint_area(p) * p.sand_base_thickness_m
 
 
-# ============================================================
-# Монолит
-# ============================================================
-
 def floor_slab_volume(p: ObjectProfile) -> float:
     """Объём монолитных перекрытий, м³."""
     return building_footprint_area(p) * p.slab_thickness_m * p.floors
 
-
-# ============================================================
-# Стены
-# ============================================================
 
 def wall_area(p: ObjectProfile) -> float:
     """Площадь стен по фасаду, м²."""
@@ -181,18 +146,10 @@ def masonry_volume(p: ObjectProfile) -> float:
     return wall_area(p) * p.wall_thickness_m
 
 
-# ============================================================
-# Кровля
-# ============================================================
-
 def roof_area(p: ObjectProfile) -> float:
     """Площадь кровли, м²."""
     return building_footprint_area(p) * p.roof_slope_coef
 
-
-# ============================================================
-# Агрегатор
-# ============================================================
 
 def compute_all(p: ObjectProfile) -> dict[str, float]:
     """Считает все метрики и возвращает словарь."""
@@ -218,21 +175,3 @@ def compute_all(p: ObjectProfile) -> dict[str, float]:
         "masonry_volume": masonry_volume(p),
         "roof_area": roof_area(p),
     }
-
-
-# ============================================================
-# Пример
-# ============================================================
-
-if __name__ == "__main__":
-    profile = ObjectProfile(
-        site_length_m=150,
-        site_width_m=100,
-        building_length_m=80,
-        building_width_m=40,
-        floors=5,
-        pit_depth_m=6.0,
-    )
-
-    for key, value in compute_all(profile).items():
-        print(f"  {key}: {value:.2f}")

@@ -1,4 +1,3 @@
-# recalc.py
 """
 Пересчёт нормативов ФСНБ под конкретный объект.
 
@@ -13,30 +12,55 @@
     name               — название работы;
     unit               — единица измерения (м³, м², м);
     measure_multiplier — на сколько единиц дана норма (1000, 100, 1);
-    volume             — фактический объём работы на объекте;
-    allocations        — список ресурсов с quantity (норматив).
+    volume             — ТЕКУЩИЙ объём работы на объекте;
+    allocations        — список ресурсов с quantity.
 
-    ДО пересчёта:
-        volume = None (или значение из базы знаний, если оно там было)
+    ДВА СОСТОЯНИЯ Task:
+
+    A. НЕ пересчитана (volume = None):
         measure_multiplier = 1000
-        quantity = 115.36 маш.-час (норматив на 1000 м³)
+        quantity = 115.36 маш.-час          ← норматив на 1000 м³
+        volume = None
 
-    ПОСЛЕ пересчёта:
-        volume = 10867.5 м³ (фактический объём объекта)
-        measure_multiplier = 1000 (не трогаем)
-        quantity = 1253.67 маш.-час (фактическое значение для объекта)
+    B. Пересчитана (volume задан):
+        measure_multiplier = 1000
+        quantity = 1253.67 маш.-час         ← фактическое для объекта
+        volume = 10867.5                    ← фактический объём
 
-АЛГОРИТМ:
-    1. Для каждой Task находим метрику geometry по паре
-       (сказуемое, подлежащее).
-    2. Если метрика найдена:
-        - V_объект = metrics[metric_key];
-        - k = V_объект / task.measure_multiplier;
-        - quantity_факт = quantity × k;
-        - task.volume = V_объект.
-    3. Если метрика не найдена:
-        - task.volume = None;
-        - quantity не трогаем (остаётся норматив).
+    Норматив восстанавливается формулой:
+        норматив = quantity × measure_multiplier / volume
+    (только для состояния B).
+
+АЛГОРИТМ (идемпотентный):
+
+    Для каждой Task:
+
+    1. Находим метрику geometry по паре (сказуемое, подлежащее).
+
+    2. Если метрика не найдена:
+        - volume = None;
+        - quantity не трогаем.
+
+    3. Если метрика найдена:
+        V_new = metrics[metric_key]
+
+        База для коэффициента:
+        - если volume уже задан → берём ТЕКУЩИЙ volume
+          (так мы сначала нормализуем quantity, а потом пересчитываем);
+        - если volume = None → берём measure_multiplier
+          (первый пересчёт от норматива).
+
+        k = V_new / V_base
+
+        quantity = quantity × k
+        volume   = V_new
+
+    Проверка идемпотентности:
+        Пересчёт с V_new = 20000 (при volume = 10867.5, quantity = 1253.67):
+            k = 20000 / 10867.5 = 1.841
+            quantity = 1253.67 × 1.841 = 2308.0
+        Норматив сохраняется:
+            2308.0 × 1000 / 20000 = 115.4 ✅
 
 ИЗВЛЕЧЕНИЕ (СКАЗУЕМОЕ, ПОДЛЕЖАЩЕЕ):
     Сказуемое — первый глагол из STAGE_VERBS в названии.
@@ -51,23 +75,7 @@ import pymorphy3
 from src.ppr.models import Job, Task, Allocation
 from src.ppr.generator.stages import STAGE_VERBS
 from src.ppr.generator.geometry import ObjectProfile, compute_all
-
-
-# ============================================================
-# Морфологический анализатор
-# ============================================================
-
-morph = pymorphy3.MorphAnalyzer()
-
-
-def _lemma(word: str) -> str:
-    """Нормальная форма слова через pymorphy."""
-    return morph.parse(word)[0].normal_form
-
-
-def _is_noun(word: str) -> bool:
-    """Проверяет, является ли слово существительным."""
-    return "NOUN" in morph.parse(word)[0].tag
+from src.ppr.generator.morphology import lemma, is_noun
 
 
 # ============================================================
@@ -156,17 +164,10 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("монтаж", "водосток"):             "roof_area",
 }
 
-
-# Нормализация ключей через pymorphy (на старте)
 METRIC_MAP_NORM: dict[tuple[str, str], str] = {
-    (_lemma(verb), _lemma(obj)): metric
+    (lemma(verb), lemma(obj)): metric
     for (verb, obj), metric in METRIC_MAP.items()
 }
-
-
-# ============================================================
-# Извлечение сказуемого и подлежащего
-# ============================================================
 
 def extract_verb_subject(name: str) -> tuple[str, str] | None:
     """
@@ -179,13 +180,12 @@ def extract_verb_subject(name: str) -> tuple[str, str] | None:
     """
     words = re.findall(r"[а-яёa-z]+", name.lower())
 
-    # --- сказуемое ---
     verb_lemma = None
     verb_pos = -1
     for i, w in enumerate(words):
-        lemma = _lemma(w)
-        if lemma in STAGE_VERBS and len(lemma) > 3:
-            verb_lemma = lemma
+        word_lemma = lemma(w)
+        if word_lemma in STAGE_VERBS and len(word_lemma) > 3:
+            verb_lemma = word_lemma
             verb_pos = i
             break
 
@@ -194,17 +194,12 @@ def extract_verb_subject(name: str) -> tuple[str, str] | None:
 
     # --- подлежащее ---
     for w in words[verb_pos + 1:]:
-        if _is_noun(w):
-            subject_lemma = _lemma(w)
+        if is_noun(w):
+            subject_lemma = lemma(w)
             if len(subject_lemma) > 3:
                 return (verb_lemma, subject_lemma)
 
     return None
-
-
-# ============================================================
-# Поиск метрики
-# ============================================================
 
 def find_metric(task: Task) -> str | None:
     """Находит метрику geometry по паре (сказуемое, подлежащее)."""
@@ -213,37 +208,22 @@ def find_metric(task: Task) -> str | None:
         return None
     return METRIC_MAP_NORM.get(pair)
 
-
-# ============================================================
-# Пересчёт Job
-# ============================================================
-
-def recalc_job(
+def recalculate_job(
     job: Job,
-    profile: ObjectProfile,
-    debug: bool = False,
+    profile: ObjectProfile
 ) -> Job:
     """
     Пересчитывает нормативы Job под конкретный объект.
 
-    Для каждой Task:
-        - если метрика найдена:
-            V_объект = metrics[metric_key];
-            k = V_объект / task.measure_multiplier;
-            quantity = quantity × k;
-            task.volume = V_объект;
-        - если метрика не найдена:
-            task.volume = None;
-            quantity не трогаем.
-
+    ИДЕМПОТЕНТНО: можно вызывать повторно, норматив не теряется.
     Оригинальный Job не изменяется — возвращается новый.
 
-    Параметры:
-        job     — Job из базы знаний;
-        profile — ObjectProfile конкретного объекта;
-        debug   — печатать отладку.
+    Args:
+        job (Job) — Job из базы знаний;
+        profile (ObjectProfile) — ObjectProfile конкретного объекта;
 
-    Возвращает новый Job с пересчитанными values.
+    Returns:
+        Job: новый Job с пересчитанными values.
     """
     metrics = compute_all(profile)
 
@@ -253,57 +233,53 @@ def recalc_job(
         metric_key = find_metric(task)
 
         if metric_key is None or metric_key not in metrics:
-            if debug:
-                pair = extract_verb_subject(task.name)
-                print(f"  [skip]  {task.name[:70]}")
-                print(f"          pair={pair}")
-
-            # Не пересчитываем — оставляем как есть
-            new_allocations = [
-                Allocation(
-                    resource_name=a.resource_name,
-                    resource_kind=a.resource_kind,
-                    quantity=a.quantity,
-                    unit=a.unit,
-                )
-                for a in task.allocations
-            ]
-
             new_tasks.append(Task(
                 name=task.name,
                 unit=task.unit,
-                volume=None,                       # объём объекта неизвестен
+                volume=None,
                 measure_multiplier=task.measure_multiplier,
                 sequence_order=task.sequence_order,
-                allocations=new_allocations,
+                start_datetime=task.start_datetime,
+                stop_datetime=task.stop_datetime,
+                allocations=[
+                    Allocation(
+                        resource_name=a.resource_name,
+                        resource_kind=a.resource_kind,
+                        quantity=a.quantity,
+                        unit=a.unit,
+                        start_datetime=a.start_datetime,
+                        stop_datetime=a.stop_datetime
+                    )
+                    for a in task.allocations
+                ],
             ))
-        else:
-            v_object = metrics[metric_key]
-            v_izmeritel = task.measure_multiplier or 1.0
-            k = v_object / v_izmeritel if v_izmeritel > 0 else 0.0
+            continue
 
-            if debug:
-                print(f"  [ok]    {task.name[:60]}")
-                print(f"          metric={metric_key}, V={v_object:.2f}, k={k:.3f}")
+        v_new = metrics[metric_key]
+        v_base = task.volume if task.volume is not None else task.measure_multiplier
+        if not v_base:
+            v_base = 1.0
 
-            new_allocations = [
-                Allocation(
-                    resource_name=a.resource_name,
-                    resource_kind=a.resource_kind,
-                    quantity=(a.quantity * k) if a.quantity is not None else None,
-                    unit=a.unit,
-                )
-                for a in task.allocations
-            ]
+        k = v_new / v_base
 
-            new_tasks.append(Task(
-                name=task.name,
-                unit=task.unit,
-                volume=v_object,                    # фактический объём
-                measure_multiplier=task.measure_multiplier,
-                sequence_order=task.sequence_order,
-                allocations=new_allocations,
-            ))
+        new_allocations = [
+            Allocation(
+                resource_name=a.resource_name,
+                resource_kind=a.resource_kind,
+                quantity=(a.quantity * k) if a.quantity is not None else None,
+                unit=a.unit,
+            )
+            for a in task.allocations
+        ]
+
+        new_tasks.append(Task(
+            name=task.name,
+            unit=task.unit,
+            volume=v_new,
+            measure_multiplier=task.measure_multiplier,
+            sequence_order=task.sequence_order,
+            allocations=new_allocations,
+        ))
 
     return Job(
         name=job.name,

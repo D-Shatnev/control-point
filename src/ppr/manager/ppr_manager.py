@@ -104,12 +104,11 @@ class PPRManager:
 
     @staticmethod
     def dict_to_task(data: dict) -> Task:
-        return Task.model_validate(data)
         return Task(
             name=data["name"],
             unit=Units.get_unit_by_label(data.get("unit")),
             volume=data.get("volume"),
-            measure_multiplier=float(data.get("measure_multiplier")),
+            measure_multiplier=float(data["measure_multiplier"]) if data.get("measure_multiplier") else None,
             sequence_order=data.get("sequence_order"),
             start_datetime=PPRManager._parse_datetime(data.get("start_datetime")),
             stop_datetime=PPRManager._parse_datetime(data.get("stop_datetime")),
@@ -118,7 +117,6 @@ class PPRManager:
 
     @staticmethod
     def dict_to_allocation(data: dict) -> Allocation:
-        return Allocation.model_validate(data)
         return Allocation(
             resource_name=data["resource_name"],
             resource_kind=ResourceKind(data["resource_kind"].lower()),
