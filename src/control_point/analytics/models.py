@@ -317,6 +317,17 @@ class StatusPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class InsightPatch:
+    """Deterministic foreman diagnostics generated for baseline stages."""
+
+    by_stage: Mapping[int | str, str]
+
+    def __post_init__(self) -> None:
+        """Copy stage insights into an immutable mapping."""
+        object.__setattr__(self, "by_stage", MappingProxyType(dict(self.by_stage)))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
@@ -328,3 +339,4 @@ class AnalyticsResult:
     risk: RiskPatch
     data_quality: DataQualityPatch
     status: StatusPatch
+    insights: InsightPatch
