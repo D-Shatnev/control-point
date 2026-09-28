@@ -230,6 +230,27 @@ class ProgressPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class StageRisk:
+    """Remaining work, calendar capacity, and required speed for one stage."""
+
+    remaining_work_hours: float | None
+    available_working_hours: float
+    required_speed: float | None
+    is_overdue: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RiskPatch:
+    """Deadline risk metrics calculated for every baseline stage."""
+
+    by_stage: Mapping[int | str, StageRisk]
+
+    def __post_init__(self) -> None:
+        """Copy stage risks into an immutable mapping."""
+        object.__setattr__(self, "by_stage", MappingProxyType(dict(self.by_stage)))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
@@ -238,3 +259,4 @@ class AnalyticsResult:
     active_stages: ActiveStagesPatch
     allocation: AllocationPatch
     progress: ProgressPatch
+    risk: RiskPatch

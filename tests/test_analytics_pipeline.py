@@ -9,7 +9,11 @@ from control_point.analytics import (
     AnalyticsPipeline,
     BaselineStage,
     EquipmentFact,
+    ProgressPatch,
     ResourceRequirement,
+    RiskCalculation,
+    StageProgress,
+    WorkingCalendarPatch,
     WorkingSchedule,
 )
 from control_point.equipment import EquipmentClass
@@ -258,6 +262,112 @@ def test_calculate_marks_progress_as_not_applicable_without_planned_resources() 
     )
 
     assert result.progress.by_stage[1].progress_percent is None
+
+
+def test_calculate_returns_required_speed_for_remaining_stage_work() -> None:
+    """Risk divides remaining stage work by working capacity until its deadline."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T13:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 4),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:00:00+03:00", excavator=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    risk = result.risk.by_stage[1]
+    assert (risk.remaining_work_hours, risk.available_working_hours) == (3, 3)
+    assert risk.required_speed == 1
+    assert risk.is_overdue is False
+
+
+def test_calculate_marks_unfinished_stage_overdue_after_deadline() -> None:
+    """No capacity after deadline produces no finite speed and an overdue flag."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 2),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", dump_truck=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    risk = result.risk.by_stage[1]
+    assert (risk.remaining_work_hours, risk.available_working_hours, risk.required_speed) == (2, 0, None)
+    assert risk.is_overdue is True
+
+
+def test_calculate_returns_zero_risk_for_completed_and_inapplicable_stages() -> None:
+    """Completed and resource-inapplicable stages are never marked overdue."""
+    completed = BaselineStage(
+        id=1,
+        name="Completed excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 1),),
+    )
+    manual = BaselineStage(
+        id=2,
+        name="Manual inspection",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", excavator=1),
+            baseline_stages=(completed, manual),
+        )
+    )
+
+    assert result.risk.by_stage[1].required_speed == 0
+    assert result.risk.by_stage[1].is_overdue is False
+    assert result.risk.by_stage[2].required_speed is None
+    assert result.risk.by_stage[2].is_overdue is False
+
+
+def test_risk_does_not_mark_tiny_float_residue_as_overdue() -> None:
+    """A negligible subtraction residue must not turn a completed stage red."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 1),),
+    )
+    timeline = AnalyticsPipeline().build_timeline(
+        make_input(make_fact("2026-09-28T10:15:00+03:00", dump_truck=1), baseline_stages=(stage,))
+    )
+    progress = ProgressPatch(
+        by_stage={
+            1: StageProgress(
+                planned_hours=1,
+                fact_hours=1,
+                remaining_hours=1e-12,
+                progress_percent=100,
+                by_equipment_class={EquipmentClass.EXCAVATOR: (1, 1)},
+            )
+        }
+    )
+    calendar = WorkingCalendarPatch(
+        as_of=timeline.ends_at,
+        is_working_by_hour={},
+        available_hours_to_deadline_by_stage={1: 0},
+    )
+
+    risk = RiskCalculation().calculate(timeline, progress, calendar).by_stage[1]
+
+    assert (risk.remaining_work_hours, risk.required_speed, risk.is_overdue) == (0, 0, False)
 
 
 @pytest.mark.parametrize(
