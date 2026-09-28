@@ -10,6 +10,7 @@ from control_point.analytics import (
     BaselineStage,
     EquipmentFact,
     KtiNormalization,
+    ResourceRequirement,
     WorkingSchedule,
 )
 from control_point.analytics.settings import KTI_ENVIRONMENT_VARIABLE
@@ -136,6 +137,39 @@ def test_calculate_resolves_stages_that_overlap_each_hour() -> None:
         datetime.fromisoformat("2026-09-28T11:00:00+03:00"): (2,),
         datetime.fromisoformat("2026-09-28T12:00:00+03:00"): (2,),
     }
+
+
+def test_calculate_allocates_unique_resources_and_records_unplanned_and_conflicts() -> None:
+    """Only one matching active stage receives a resource before risk resolution exists."""
+    excavation = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 20),),
+    )
+    pile_field = BaselineStage(
+        id=2,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T11:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 20),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", excavator=1, dump_truck=1),
+            make_fact("2026-09-28T11:15:00+03:00", excavator=2, dump_truck=1),
+            baseline_stages=(excavation, pile_field),
+        )
+    )
+
+    assert result.allocation.allocated_machine_hours_by_stage == {1: {EquipmentClass.EXCAVATOR: 2 / 0.75}}
+    assert len(result.allocation.unplanned_resources) == 2
+    assert {resource.equipment_class for resource in result.allocation.unplanned_resources} == {
+        EquipmentClass.DUMP_TRUCK
+    }
+    assert len(result.allocation.conflicts) == 1
+    assert result.allocation.conflicts[0].candidate_stage_ids == (1, 2)
 
 
 def test_pipeline_loads_kti_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
