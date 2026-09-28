@@ -1,4 +1,4 @@
-"""Fast, extensible preparation pipeline for project analytics."""
+"""Extensible preparation pipeline for project analytics."""
 
 from __future__ import annotations
 
@@ -8,40 +8,56 @@ from datetime import datetime, timedelta
 
 from control_point.analytics.models import (
     AnalyticsInput,
+    AnalyticsResult,
+    AnalyticsTimeline,
     EquipmentFact,
-    HourlyEquipmentSnapshot,
-    PreparedAnalytics,
+    TimelineHour,
 )
+from control_point.analytics.normalization import KtiNormalization
 from control_point.equipment import EquipmentClass
 
 
 class AnalyticsPipeline:
-    """Prepare raw equipment observations for later analytics calculations."""
+    """Build timelines and orchestrate all currently enabled enrichments."""
 
-    def calculate(self, analytics_input: AnalyticsInput) -> PreparedAnalytics:
-        """Group facts into contiguous hourly windows using per-class maxima.
+    def build_timeline(self, analytics_input: AnalyticsInput) -> AnalyticsTimeline:
+        """Build immutable hourly physical observations from raw equipment facts.
 
         All observations must be timezone-aware and use a shared UTC offset.
         Empty windows between the first and last observation are retained.
         """
         facts = analytics_input.equipment_facts
         if not facts:
-            return PreparedAnalytics(analytics_input.project_id, None, None, ())
+            return AnalyticsTimeline(
+                project_id=analytics_input.project_id,
+                working_schedule=analytics_input.working_schedule,
+                baseline_stages=analytics_input.baseline_stages,
+                starts_at=None,
+                ends_at=None,
+                hours=(),
+            )
 
         self._validate_timezones(fact.observed_at for fact in facts)
         hourly_counts = self._max_counts_by_hour(facts)
         timeline_start = min(hourly_counts)
         timeline_end = max(hourly_counts)
 
-        return PreparedAnalytics(
+        return AnalyticsTimeline(
             project_id=analytics_input.project_id,
-            timeline_start=timeline_start,
-            timeline_end=timeline_end,
-            hourly_equipment=tuple(
-                HourlyEquipmentSnapshot(window_start, hourly_counts.get(window_start, {}))
+            working_schedule=analytics_input.working_schedule,
+            baseline_stages=analytics_input.baseline_stages,
+            starts_at=timeline_start,
+            ends_at=timeline_end,
+            hours=tuple(
+                TimelineHour(window_start, hourly_counts.get(window_start, {}))
                 for window_start in self._hourly_windows(timeline_start, timeline_end)
             ),
         )
+
+    def calculate(self, analytics_input: AnalyticsInput) -> AnalyticsResult:
+        """Build a timeline and apply every enrichment currently registered."""
+        timeline = self.build_timeline(analytics_input)
+        return AnalyticsResult(timeline=timeline, kti=KtiNormalization().calculate(timeline))
 
     @staticmethod
     def _max_counts_by_hour(
