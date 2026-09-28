@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import date, datetime, time
 from types import MappingProxyType
 
 from control_point.equipment import EquipmentClass
@@ -30,6 +30,11 @@ class WorkingSchedule:
         """Validate that the workday is a positive same-day interval."""
         if self.workday_start >= self.workday_end:
             raise ValueError("workday_start must be earlier than workday_end")
+
+    def is_working_day(self, day: date) -> bool:
+        """Return whether the schedule applies on a date; currently every day works."""
+        del day
+        return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +129,11 @@ class TimelineHour:
 
 @dataclass(frozen=True, slots=True)
 class AnalyticsTimeline:
-    """Immutable project context and hourly physical observations for analytics."""
+    """Immutable project context, observations, and their exact time boundaries.
+
+    starts_at and ends_at are the timestamps of the first and last equipment
+    observations. Hourly aggregation boundaries are stored in hours.
+    """
 
     project_id: int | str
     working_schedule: WorkingSchedule
@@ -156,8 +165,27 @@ class KtiPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkingCalendarPatch:
+    """Working-hour flags and available deadline capacity from the last fact."""
+
+    as_of: datetime | None
+    is_working_by_hour: Mapping[datetime, bool]
+    available_hours_to_deadline_by_stage: Mapping[int | str, float]
+
+    def __post_init__(self) -> None:
+        """Copy calendar mappings into an immutable patch."""
+        object.__setattr__(self, "is_working_by_hour", MappingProxyType(dict(self.is_working_by_hour)))
+        object.__setattr__(
+            self,
+            "available_hours_to_deadline_by_stage",
+            MappingProxyType(dict(self.available_hours_to_deadline_by_stage)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
     timeline: AnalyticsTimeline
     kti: KtiPatch
+    calendar: WorkingCalendarPatch
