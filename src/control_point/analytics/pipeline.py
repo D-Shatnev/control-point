@@ -15,6 +15,7 @@ from control_point.analytics.models import (
     TimelineHour,
 )
 from control_point.analytics.normalization import KtiNormalization
+from control_point.analytics.stage_activity import ActiveStageResolution
 from control_point.equipment import EquipmentClass
 
 
@@ -64,6 +65,7 @@ class AnalyticsPipeline:
             timeline=timeline,
             kti=KtiNormalization().calculate(timeline),
             calendar=WorkingCalendarCalculation().calculate(timeline),
+            active_stages=ActiveStageResolution().calculate(timeline),
         )
 
     @staticmethod
