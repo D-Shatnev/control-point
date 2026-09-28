@@ -111,22 +111,53 @@ class AnalyticsInput:
 
 
 @dataclass(frozen=True, slots=True)
-class HourlyEquipmentSnapshot:
-    """Maximum detected equipment counts within a single one-hour window."""
+class TimelineHour:
+    """Physical equipment maxima observed within a single one-hour window."""
 
-    window_start: datetime
-    equipment_counts: Mapping[EquipmentClass, int]
+    starts_at: datetime
+    physical_equipment_counts: Mapping[EquipmentClass, int]
 
     def __post_init__(self) -> None:
-        """Copy counts into an immutable snapshot."""
-        object.__setattr__(self, "equipment_counts", MappingProxyType(dict(self.equipment_counts)))
+        """Copy physical counts into an immutable snapshot."""
+        object.__setattr__(self, "physical_equipment_counts", MappingProxyType(dict(self.physical_equipment_counts)))
 
 
 @dataclass(frozen=True, slots=True)
-class PreparedAnalytics:
-    """Time-ordered, hourly aggregated input for subsequent analytics steps."""
+class AnalyticsTimeline:
+    """Immutable project context and hourly physical observations for analytics."""
 
     project_id: int | str
-    timeline_start: datetime | None
-    timeline_end: datetime | None
-    hourly_equipment: tuple[HourlyEquipmentSnapshot, ...]
+    working_schedule: WorkingSchedule
+    baseline_stages: tuple[BaselineStage, ...]
+    starts_at: datetime | None
+    ends_at: datetime | None
+    hours: tuple[TimelineHour, ...]
+
+    def __post_init__(self) -> None:
+        """Freeze the stage and hour sequences passed by callers."""
+        object.__setattr__(self, "baseline_stages", tuple(self.baseline_stages))
+        object.__setattr__(self, "hours", tuple(self.hours))
+
+
+@dataclass(frozen=True, slots=True)
+class KtiPatch:
+    """Normative machine hours calculated from physical hourly observations."""
+
+    kti: float
+    normative_machine_hours_by_hour: Mapping[datetime, Mapping[EquipmentClass, float]]
+
+    def __post_init__(self) -> None:
+        """Copy nested machine-hour mappings into an immutable patch."""
+        normalized_hours = {
+            window_start: MappingProxyType(dict(machine_hours))
+            for window_start, machine_hours in self.normative_machine_hours_by_hour.items()
+        }
+        object.__setattr__(self, "normative_machine_hours_by_hour", MappingProxyType(normalized_hours))
+
+
+@dataclass(frozen=True, slots=True)
+class AnalyticsResult:
+    """Composed result of all analytics enrichments currently enabled."""
+
+    timeline: AnalyticsTimeline
+    kti: KtiPatch
