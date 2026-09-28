@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.data_quality import DataQualityCalculation
+from control_point.analytics.insights import InsightCalculation
 from control_point.analytics.models import (
     AnalyticsInput,
     AnalyticsResult,
@@ -74,6 +75,7 @@ class AnalyticsPipeline:
         calendar = WorkingCalendarCalculation().calculate(timeline)
         progress = ProgressCalculation().calculate(timeline, allocation)
         risk = RiskCalculation().calculate(timeline, progress, calendar)
+        status = StatusCalculation().calculate(timeline, progress, risk, active_stages)
         return AnalyticsResult(
             timeline=timeline,
             calendar=calendar,
@@ -82,7 +84,8 @@ class AnalyticsPipeline:
             progress=progress,
             risk=risk,
             data_quality=DataQualityCalculation().calculate(timeline, calendar),
-            status=StatusCalculation().calculate(timeline, progress, risk, active_stages),
+            status=status,
+            insights=InsightCalculation().calculate(timeline, progress, risk, status),
         )
 
     @staticmethod

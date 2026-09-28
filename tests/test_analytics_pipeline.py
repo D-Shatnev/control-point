@@ -13,6 +13,8 @@ from control_point.analytics import (
     ResourceRequirement,
     RiskCalculation,
     StageProgress,
+    StageStatus,
+    StageStatusReason,
     WorkingCalendarPatch,
     WorkingSchedule,
 )
@@ -386,6 +388,191 @@ def test_calculate_merges_missing_working_hours_into_one_blind_spot() -> None:
             starts_at=datetime.fromisoformat("2026-09-28T09:00:00+03:00"),
             ends_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
         ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("detected_excavators", "expected_status"),
+    [
+        (4, StageStatus.WARNING),
+        (3, StageStatus.RED),
+    ],
+)
+def test_calculate_classifies_stage_by_required_speed_ratio(
+    detected_excavators: int, expected_status: StageStatus
+) -> None:
+    """A 20 percent speed increase is warning; any higher increase is red."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 10),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T11:00:00+03:00", excavator=detected_excavators),
+            baseline_stages=(stage,),
+        )
+    )
+
+    assert result.status.by_stage[1].status is expected_status
+    assert result.status.global_health is expected_status
+
+
+def test_calculate_marks_completed_stage_green_for_project_health() -> None:
+    """Completed is distinct on the stage but contributes as green to the project."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 1),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(make_fact("2026-09-28T10:00:00+03:00", excavator=1), baseline_stages=(stage,))
+    )
+
+    assert result.status.by_stage[1].status is StageStatus.COMPLETED
+    assert result.status.global_health is StageStatus.GREEN
+
+
+def test_calculate_ignores_untracked_stages_for_global_health() -> None:
+    """A project containing only untracked stages has neutral untracked health."""
+    stage = BaselineStage(
+        id=1,
+        name="Manual inspection",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(make_fact("2026-09-28T10:00:00+03:00", excavator=1), baseline_stages=(stage,))
+    )
+
+    assert result.status.by_stage[1].status is StageStatus.UNTRACKED
+    assert result.status.global_health is StageStatus.UNTRACKED
+
+
+def test_calculate_exposes_reason_project_progress_and_parallel_current_stages() -> None:
+    """Status output differentiates deadline cases and retains all current stages."""
+    first_stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.EXCAVATOR, 2),),
+    )
+    second_stage = BaselineStage(
+        id=2,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(ResourceRequirement(EquipmentClass.DUMP_TRUCK, 2),),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T11:15:00+03:00", excavator=1, dump_truck=1),
+            baseline_stages=(first_stage, second_stage),
+        )
+    )
+
+    assert result.status.by_stage[1].reason is StageStatusReason.SPEED_EXCEEDED
+    assert result.status.project_progress_percent == 50
+    assert result.status.current_stage_ids == (1, 2)
+
+
+def test_calculate_generates_bottleneck_diagnostic_for_critical_speed() -> None:
+    """Critical insight diagnoses the class that forms the largest unclosed demand."""
+    stage = BaselineStage(
+        id=1,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(
+            ResourceRequirement(EquipmentClass.DRILLING_PILE_RIG, 8),
+            ResourceRequirement(EquipmentClass.MOBILE_CRANE, 2),
+        ),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T11:00:00+03:00", drilling_pile_rig=1, mobile_crane=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    assert result.status.by_stage[1].reason is StageStatusReason.SPEED_EXCEEDED
+    assert result.insights.by_stage[1] == (
+        "Критический срыв темпа (+60% к плану). Основное отставание формирует "
+        "буровая/сваебойная установка: 7 из 8 маш-ч остатка."
+    )
+
+
+def test_calculate_generates_non_resource_insight_for_untracked_stage() -> None:
+    """Untracked stages explain why resource analytics is intentionally absent."""
+    stage = BaselineStage(
+        id=1,
+        name="Manual inspection",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(make_fact("2026-09-28T10:00:00+03:00", excavator=1), baseline_stages=(stage,))
+    )
+
+    assert result.insights.by_stage[1] == (
+        "Спецтехника по плану не предусмотрена. Контроль машино-часов для этапа не применяется."
+    )
+
+
+def test_calculate_lists_all_bottlenecks_with_equal_unclosed_demand() -> None:
+    """Equal largest residuals use the localized plural insight template."""
+    stage = BaselineStage(
+        id=1,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(
+            ResourceRequirement(EquipmentClass.DRILLING_PILE_RIG, 5),
+            ResourceRequirement(EquipmentClass.MOBILE_CRANE, 5),
+        ),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T11:00:00+03:00", drilling_pile_rig=1, mobile_crane=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    assert result.insights.by_stage[1] == (
+        "Критический срыв темпа (+60% к плану). Основное отставание формируют "
+        "буровая/сваебойная установка и автокран: по 4 из 8 маш-ч остатка."
+    )
+
+
+def test_calculate_names_bottleneck_in_overdue_insight() -> None:
+    """Overdue diagnostics identify the equipment class driving the unfinished work."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        resource_requirements=(
+            ResourceRequirement(EquipmentClass.EXCAVATOR, 5),
+            ResourceRequirement(EquipmentClass.DUMP_TRUCK, 2),
+        ),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", dump_truck=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    assert result.insights.by_stage[1] == (
+        "Дедлайн истёк 28.09.2026 10:00. Не выполнено 7 маш-ч; основное отставание — "  # noqa: RUF001
+        "экскаватор: 5 маш-ч. Дальнейшие работы требуют пересмотра сроков."
     )
 
 
