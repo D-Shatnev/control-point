@@ -10,13 +10,16 @@ from control_point.analytics.models import (
     AnalyticsTimeline,
     BaselineStage,
     EquipmentFact,
+    ProgressPatch,
     ResourceRequirement,
+    StageProgress,
     TimelineHour,
     UnplannedResource,
     WorkingCalendarPatch,
     WorkingSchedule,
 )
 from control_point.analytics.pipeline import AnalyticsPipeline
+from control_point.analytics.progress import ProgressCalculation
 from control_point.analytics.stage_activity import ActiveStageResolution
 from control_point.equipment import EquipmentClass
 
@@ -31,8 +34,11 @@ __all__ = [
     "BaselineStage",
     "EquipmentClass",
     "EquipmentFact",
+    "ProgressCalculation",
+    "ProgressPatch",
     "ResourceAllocation",
     "ResourceRequirement",
+    "StageProgress",
     "TimelineHour",
     "UnplannedResource",
     "WorkingCalendarCalculation",

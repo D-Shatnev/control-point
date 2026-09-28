@@ -204,6 +204,32 @@ class AllocationPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class StageProgress:
+    """Plan-versus-fact machine-hour metrics for one baseline stage."""
+
+    planned_hours: float
+    fact_hours: float
+    remaining_hours: float
+    progress_percent: float | None
+    by_equipment_class: Mapping[EquipmentClass, tuple[float, float]]
+
+    def __post_init__(self) -> None:
+        """Copy class-level plan and fact pairs into an immutable mapping."""
+        object.__setattr__(self, "by_equipment_class", MappingProxyType(dict(self.by_equipment_class)))
+
+
+@dataclass(frozen=True, slots=True)
+class ProgressPatch:
+    """Progress metrics calculated for every baseline stage."""
+
+    by_stage: Mapping[int | str, StageProgress]
+
+    def __post_init__(self) -> None:
+        """Copy stage progress into an immutable mapping."""
+        object.__setattr__(self, "by_stage", MappingProxyType(dict(self.by_stage)))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
@@ -211,3 +237,4 @@ class AnalyticsResult:
     calendar: WorkingCalendarPatch
     active_stages: ActiveStagesPatch
     allocation: AllocationPatch
+    progress: ProgressPatch

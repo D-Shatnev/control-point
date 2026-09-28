@@ -15,6 +15,7 @@ from control_point.analytics.models import (
     EquipmentFact,
     TimelineHour,
 )
+from control_point.analytics.progress import ProgressCalculation
 from control_point.analytics.stage_activity import ActiveStageResolution
 from control_point.equipment import EquipmentClass
 
@@ -62,11 +63,13 @@ class AnalyticsPipeline:
         """Build a timeline and apply every enrichment currently registered."""
         timeline = self.build_timeline(analytics_input)
         active_stages = ActiveStageResolution().calculate(timeline)
+        allocation = ResourceAllocation().calculate(timeline, active_stages)
         return AnalyticsResult(
             timeline=timeline,
             calendar=WorkingCalendarCalculation().calculate(timeline),
             active_stages=active_stages,
-            allocation=ResourceAllocation().calculate(timeline, active_stages),
+            allocation=allocation,
+            progress=ProgressCalculation().calculate(timeline, allocation),
         )
 
     @staticmethod

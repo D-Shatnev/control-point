@@ -216,6 +216,50 @@ def test_calculate_splits_resource_between_equal_risk_stages() -> None:
     }
 
 
+def test_calculate_summarizes_plan_and_allocated_fact_by_stage() -> None:
+    """Progress retains per-class values and calculates stage-level totals."""
+    stage = BaselineStage(
+        id=1,
+        name="Excavation",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(
+            ResourceRequirement(EquipmentClass.EXCAVATOR, 4),
+            ResourceRequirement(EquipmentClass.DUMP_TRUCK, 2),
+        ),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T10:15:00+03:00", excavator=1, dump_truck=1),
+            baseline_stages=(stage,),
+        )
+    )
+
+    progress = result.progress.by_stage[1]
+    assert (progress.planned_hours, progress.fact_hours, progress.remaining_hours) == (6, 2, 4)
+    assert progress.progress_percent == pytest.approx(100 / 3)
+    assert progress.by_equipment_class == {
+        EquipmentClass.EXCAVATOR: (4, 1),
+        EquipmentClass.DUMP_TRUCK: (2, 1),
+    }
+
+
+def test_calculate_marks_progress_as_not_applicable_without_planned_resources() -> None:
+    """A stage without machine-hour requirements has no resource progress percentage."""
+    stage = BaselineStage(
+        id=1,
+        name="Manual inspection",
+        starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(make_fact("2026-09-28T10:15:00+03:00", excavator=1), baseline_stages=(stage,))
+    )
+
+    assert result.progress.by_stage[1].progress_percent is None
+
+
 @pytest.mark.parametrize(
     ("facts", "error_message"),
     [
