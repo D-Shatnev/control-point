@@ -38,3 +38,6 @@ venv/
 !/data/input/.gitkeep
 /data/output/*
 !/data/output/.gitkeep
+!/data/output/data.yaml
+!/data/models/
+!/data/models/**

@@ -1,0 +1,21 @@
+train: ../dataset_final/images/train
+val: ../dataset_final/images/val
+
+nc: 16
+names:
+  - excavator
+  - dump_truck
+  - bulldozer
+  - mobile_crane
+  - roller
+  - grader
+  - mixer_truck
+  - forklift
+  - loader
+  - backhoe_loader
+  - compact_loader
+  - cargo_truck_trailer
+  - static_crane
+  - crane_manipulator
+  - drilling_pile_rig
+  - concrete_pump_truck

@@ -11,6 +11,8 @@ dependencies = [
     "python-dotenv>=1.1.0",
     "ultralytics>=8.4.50",
     "pyyaml>=6.0.2",
+    "numpy>=2.5.3",
+    "opencv-python>=5.0.0.93",
 ]
 
 [project.readme]
