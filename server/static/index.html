@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LCT — Стройки</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <header class="header">
+        <div class="container">
+            <h1>LCT — Система контроля строек</h1>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="toolbar">
+            <h2>Стройки</h2>
+            <button id="btn-create-site" class="btn btn-primary">Новая стройка</button>
+        </section>
+
+        <div id="sites-list" class="sites-list">
+            <div class="loading">Загрузка</div>
+        </div>
+    </main>
+
+    <!-- Модалка создания -->
+    <div id="modal-create" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <h3>Создание стройки</h3>
+
+            <form id="form-create">
+                <!-- Шаг 1: Основное -->
+                <fieldset class="form-section">
+                    <legend>01 · Основное</legend>
+
+                    <label>
+                        Название <span class="required">*</span>
+                        <input type="text" id="create-name" required placeholder="ЖК «Северный», корпус 3">
+                    </label>
+
+                    <div class="form-row">
+                        <label>
+                            Адрес
+                            <input type="text" id="create-address" placeholder="г. Москва, ул. Ленина, 5">
+                        </label>
+                        <label>
+                            Тип объекта
+                            <select id="create-object-type">
+                                <option value="">— не указан —</option>
+                                <option value="Жильё">Жильё</option>
+                                <option value="Образование">Образование</option>
+                                <option value="Здравоохранение">Здравоохранение</option>
+                                <option value="Спорт">Спорт</option>
+                                <option value="Культура">Культура</option>
+                                <option value="Административные здания">Административные здания</option>
+                                <option value="ДОУ">ДОУ</option>
+                                <option value="Офисно-деловой центр">Офисно-деловой центр</option>
+                                <option value="Дороги">Дороги</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <label>
+                        Описание
+                        <textarea id="create-description" rows="2" placeholder="Краткое описание объекта"></textarea>
+                    </label>
+                </fieldset>
+
+                <!-- Шаг 2: Источник плана -->
+                <fieldset class="form-section">
+                    <legend>02 · Источник плана работ</legend>
+
+                    <div class="radio-group">
+                        <label class="radio-card">
+                            <input type="radio" name="source" value="ppr" checked>
+                            <div class="radio-card-body">
+                                <div class="radio-card-title">ППР (PDF)</div>
+                                <div class="radio-card-desc">Загрузить готовый проект производства работ</div>
+                                <input type="file" id="create-ppr" accept=".pdf" hidden>
+                                <div class="file-picker" data-target="create-ppr">
+                                    <span class="file-picker-label">Выбрать PDF</span>
+                                    <span class="file-picker-name" id="file-ppr-name">Файл не выбран</span>
+                                </div>
+                            </div>
+                        </label>
+
+                        <label class="radio-card">
+                            <input type="radio" name="source" value="csv">
+                            <div class="radio-card-body">
+                                <div class="radio-card-title">Календарный план (CSV/XLSX)</div>
+                                <div class="radio-card-desc">Система сгенерирует ППР автоматически</div>
+                                <input type="file" id="create-csv" accept=".csv,.xlsx,.xls" hidden>
+                                <div class="file-picker" data-target="create-csv">
+                                    <span class="file-picker-label">Выбрать CSV/XLSX</span>
+                                    <span class="file-picker-name" id="file-csv-name">Файл не выбран</span>
+                                </div>
+
+                                <!-- Кадры — внутри CSV-карточки -->
+                                <div class="frames-inside" id="frames-inside">
+                                    <div class="frames-inside-label">
+                                        Кадры с площадки <span class="optional">(опционально)</span>
+                                    </div>
+                                    <label class="file-drop file-drop-small">
+                                        <input type="file" id="create-frames" accept="image/*" multiple hidden>
+                                        <div class="file-drop-inner">
+                                            <div class="file-drop-text">Перетащите кадры или нажмите</div>
+                                            <div class="file-drop-hint" id="frames-hint">Файлы не выбраны</div>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <div id="create-status" class="create-status"></div>
+
+                <div class="modal-actions">
+                    <button type="button" id="btn-cancel-create" class="btn">Отмена</button>
+                    <button type="submit" id="btn-submit-create" class="btn btn-primary">
+                        Создать и инициализировать
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/index.js"></script>
+</body>
+</html>
