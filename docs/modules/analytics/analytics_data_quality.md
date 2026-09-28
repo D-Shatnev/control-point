@@ -1,8 +1,8 @@
 # Слепые зоны и достоверность данных
 
-Модуль реализован в [`data_quality.py`](../../src/control_point/analytics/data_quality.py).
+Модуль реализован в [`data_quality.py`](../../../src/control_point/analytics/data_quality.py).
 
-[`DataQualityCalculation.calculate()`](../../src/control_point/analytics/data_quality.py) возвращает [`DataQualityPatch`](../../src/control_point/analytics/models.py) со списком [`BlindSpot`](../../src/control_point/analytics/models.py).
+[`DataQualityCalculation.calculate()`](../../../src/control_point/analytics/data_quality.py) возвращает [`DataQualityPatch`](../../../src/control_point/analytics/models.py) со списком [`BlindSpot`](../../../src/control_point/analytics/models.py).
 
 Blind spot возникает, когда в рабочем часовом окне нет наблюдения камеры:
 

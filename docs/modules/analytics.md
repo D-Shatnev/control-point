@@ -26,8 +26,9 @@ timeline = AnalyticsPipeline().build_timeline(analytics_input)
 AnalyticsInput
   ↓
 AnalyticsTimeline
-  ├─ WorkingCalendarPatch
-  ├─ ActiveStagesPatch
+  ├─ WorkingCalendarPatch ─┬─ DataQualityPatch
+  │                        │
+  └─ ActiveStagesPatch ────┘
   ↓
 AllocationPatch
   ↓
@@ -35,21 +36,25 @@ ProgressPatch
   ↓
 RiskPatch
   ↓
-DataQualityPatch
+StatusPatch
+  ↓
+InsightPatch
+  ↓
+AnalyticsResult
 ```
 
 | Модуль | Результат | Назначение |
 | --- | --- | --- |
-| [Pipeline](analytics_pipeline.md) | `AnalyticsTimeline`, `AnalyticsResult` | Строит часовой timeline и оркестрирует полный расчёт. |
-| [Модели](analytics_models.md) | DTO | Описывают вход, timeline, patches и результат. |
-| [Календарь](analytics_calendar.md) | `WorkingCalendarPatch` | Рабочие часы и доступное до дедлайна время. |
-| [Активность этапов](analytics_stage_activity.md) | `ActiveStagesPatch` | Активные этапы для каждого часа. |
-| [Распределение](analytics_allocation.md) | `AllocationPatch` | Начисляет подтверждённые машино-часы этапам. |
-| [Прогресс](analytics_progress.md) | `ProgressPatch` | Сводит план и накопленный факт. |
-| [Риски](analytics_risk.md) | `RiskPatch` | Считает необходимый темп и просрочку. |
-| [Качество данных](analytics_data_quality.md) | `DataQualityPatch` | Обнаруживает объединённые слепые зоны камеры. |
-| [Статусы](analytics_status.md) | `StatusPatch` | Причины статусов этапов, общий процент и здоровье проекта. |
-| [Insights](analytics_insights.md) | `InsightPatch` | Короткие диагностические объяснения статусов и bottleneck-техники. |
+| [Pipeline](analytics/analytics_pipeline.md) | `AnalyticsTimeline`, `AnalyticsResult` | Строит часовой timeline и оркестрирует полный расчёт. |
+| [Модели](analytics/analytics_models.md) | DTO | Описывают вход, timeline, patches и результат. |
+| [Календарь](analytics/analytics_calendar.md) | `WorkingCalendarPatch` | Рабочие часы и доступное до дедлайна время. |
+| [Активность этапов](analytics/analytics_stage_activity.md) | `ActiveStagesPatch` | Активные этапы для каждого часа. |
+| [Распределение](analytics/analytics_allocation.md) | `AllocationPatch` | Начисляет подтверждённые машино-часы этапам. |
+| [Прогресс](analytics/analytics_progress.md) | `ProgressPatch` | Сводит план и накопленный факт. |
+| [Риски](analytics/analytics_risk.md) | `RiskPatch` | Считает необходимый темп и просрочку. |
+| [Качество данных](analytics/analytics_data_quality.md) | `DataQualityPatch` | Обнаруживает объединённые слепые зоны камеры. |
+| [Статусы](analytics/analytics_status.md) | `StatusPatch` | Причины статусов этапов, общий процент и здоровье проекта. |
+| [Insights](analytics/analytics_insights.md) | `InsightPatch` | Короткие диагностические объяснения статусов и bottleneck-техники. |
 
 ## Единицы измерения
 

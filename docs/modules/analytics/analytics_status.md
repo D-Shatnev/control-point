@@ -1,12 +1,12 @@
 # Статусы этапов и здоровье проекта
 
-Модуль реализован в [`status.py`](../../src/control_point/analytics/status.py). Он преобразует прогресс, риск и активные этапы в готовые для dashboard статусы.
+Модуль реализован в [`status.py`](../../../src/control_point/analytics/status.py). Он преобразует прогресс, риск и активные этапы в готовые для dashboard статусы.
 
-[`StatusCalculation.calculate()`](../../src/control_point/analytics/status.py) возвращает [`StatusPatch`](../../src/control_point/analytics/models.py).
+[`StatusCalculation.calculate()`](../../../src/control_point/analytics/status.py) возвращает [`StatusPatch`](../../../src/control_point/analytics/models.py).
 
 ## Статус этапа и причина
 
-Для каждого этапа возвращается [`StageStatusInfo`](../../src/control_point/analytics/models.py) с двумя независимыми полями:
+Для каждого этапа возвращается [`StageStatusInfo`](../../../src/control_point/analytics/models.py) с двумя независимыми полями:
 
 ```python
 StageStatusInfo(

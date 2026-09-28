@@ -1,8 +1,8 @@
 # Рабочий календарь аналитики
 
-Модуль реализован в [`calendar.py`](../../src/control_point/analytics/calendar.py).
+Модуль реализован в [`calendar.py`](../../../src/control_point/analytics/calendar.py).
 
-[`WorkingCalendarCalculation.calculate()`](../../src/control_point/analytics/calendar.py) возвращает [`WorkingCalendarPatch`](../../src/control_point/analytics/models.py).
+[`WorkingCalendarCalculation.calculate()`](../../../src/control_point/analytics/calendar.py) возвращает [`WorkingCalendarPatch`](../../../src/control_point/analytics/models.py).
 
 ## Рабочие часы
 
@@ -15,7 +15,7 @@
 20:00–21:00 → нерабочее окно
 ```
 
-Пока [`WorkingSchedule.is_working_day()`](../../src/control_point/analytics/models.py) считает рабочими все календарные дни. Этот метод — точка расширения для выходных, праздников и исключений проекта.
+Пока [`WorkingSchedule.is_working_day()`](../../../src/control_point/analytics/models.py) считает рабочими все календарные дни. Этот метод — точка расширения для выходных, праздников и исключений проекта.
 
 ## Доступное время до deadline
 

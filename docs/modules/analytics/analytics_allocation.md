@@ -1,8 +1,8 @@
 # Распределение ресурсов по этапам
 
-Модуль реализован в [`allocation.py`](../../src/control_point/analytics/allocation.py).
+Модуль реализован в [`allocation.py`](../../../src/control_point/analytics/allocation.py).
 
-[`ResourceAllocation.calculate()`](../../src/control_point/analytics/allocation.py) проходит timeline хронологически и возвращает [`AllocationPatch`](../../src/control_point/analytics/models.py).
+[`ResourceAllocation.calculate()`](../../../src/control_point/analytics/allocation.py) проходит timeline хронологически и возвращает [`AllocationPatch`](../../../src/control_point/analytics/models.py).
 
 ## Правило приоритета
 
@@ -51,6 +51,6 @@ Allocation проходит часы строго по времени. Начи�
 
 ## Нецелевая техника
 
-Если подходящих активных этапов нет, час техники сохраняется как [`UnplannedResource`](../../src/control_point/analytics/models.py). Этот список станет `unplanned_resources_log` в контракте фронтенда.
+Если подходящих активных этапов нет, час техники сохраняется как [`UnplannedResource`](../../../src/control_point/analytics/models.py). Этот список станет `unplanned_resources_log` в контракте фронтенда.
 
 Если подходящие этапы были, но все уже закрыли плановую потребность, нераспределённый остаток также записывается как `UnplannedResource`: подтверждённая техника осталась без целевого назначения.

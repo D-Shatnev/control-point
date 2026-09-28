@@ -1,8 +1,8 @@
 # Риск этапа и необходимый темп
 
-Модуль реализован в [`risk.py`](../../src/control_point/analytics/risk.py).
+Модуль реализован в [`risk.py`](../../../src/control_point/analytics/risk.py).
 
-[`RiskCalculation.calculate()`](../../src/control_point/analytics/risk.py) строит [`RiskPatch`](../../src/control_point/analytics/models.py) с [`StageRisk`](../../src/control_point/analytics/models.py).
+[`RiskCalculation.calculate()`](../../../src/control_point/analytics/risk.py) строит [`RiskPatch`](../../../src/control_point/analytics/models.py) с [`StageRisk`](../../../src/control_point/analytics/models.py).
 
 Для этапа с остатком работ:
 

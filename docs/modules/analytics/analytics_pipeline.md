@@ -1,10 +1,10 @@
 # Pipeline аналитики
 
-Реализация находится в [`pipeline.py`](../../src/control_point/analytics/pipeline.py).
+Реализация находится в [`pipeline.py`](../../../src/control_point/analytics/pipeline.py).
 
 ## Базовый timeline
 
-[`AnalyticsPipeline.build_timeline()`](../../src/control_point/analytics/pipeline.py) выполняет:
+[`AnalyticsPipeline.build_timeline()`](../../../src/control_point/analytics/pipeline.py) выполняет:
 
 1. проверку timezone фактов;
 2. группировку фактов по часовым окнам;
@@ -31,7 +31,7 @@
 
 ## Полный расчёт
 
-[`AnalyticsPipeline.calculate()`](../../src/control_point/analytics/pipeline.py) вызывает все доступные расчёты и возвращает [`AnalyticsResult`](../../src/control_point/analytics/models.py): календарь, активные этапы, распределение, прогресс, риски и качество данных.
+[`AnalyticsPipeline.calculate()`](../../../src/control_point/analytics/pipeline.py) вызывает все доступные расчёты и возвращает [`AnalyticsResult`](../../../src/control_point/analytics/models.py): календарь, активные этапы, распределение, прогресс, риски и качество данных.
 
 ## Граничные случаи
 

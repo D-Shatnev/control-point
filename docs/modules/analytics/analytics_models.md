@@ -1,0 +1,36 @@
+# Контракты аналитики
+
+Исходные и вычисленные модели определены в [`models.py`](../../../src/control_point/analytics/models.py).
+
+## Вход
+
+[`AnalyticsInput`](../../../src/control_point/analytics/models.py) — неизменяемый snapshot, загружаемый API из БД:
+
+```python
+AnalyticsInput(
+    project_id=7,
+    working_schedule=WorkingSchedule(time(8), time(20)),
+    baseline_stages=(...),
+    equipment_facts=(...),
+)
+```
+
+[`BaselineStage`](../../../src/control_point/analytics/models.py) задаёт временной интервал этапа `[starts_at, deadline_at)` и план по классам техники через [`ResourceRequirement`](../../../src/control_point/analytics/models.py).
+
+[`EquipmentFact`](../../../src/control_point/analytics/models.py) содержит timestamp и количества, обнаруженные камерой. Timestamp должен быть timezone-aware; все факты одного расчёта должны иметь общий UTC-offset.
+
+## Timeline
+
+[`AnalyticsTimeline`](../../../src/control_point/analytics/models.py) хранит baseline, календарь и [`TimelineHour`](../../../src/control_point/analytics/models.py).
+
+```python
+TimelineHour(
+    starts_at=datetime.fromisoformat("2026-09-28T10:00:00+03:00"),
+    confirmed_machine_hours={EquipmentClass.EXCAVATOR: 2},
+    has_observation=True,
+)
+```
+
+`has_observation=True` означает, что в час пришёл хотя бы один факт камеры. Пустой mapping при этом означает подтверждённое отсутствие обнаруженной техники. `has_observation=False` — данных камеры в окне нет.
+
+Все модели и patches immutable: mappings копируются в `MappingProxyType`, а последовательности — в tuple.

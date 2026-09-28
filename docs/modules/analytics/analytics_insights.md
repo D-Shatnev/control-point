@@ -1,12 +1,12 @@
 # Диагностические insights AI-прораба
 
-Модуль реализован в [`insights.py`](../../src/control_point/analytics/insights.py). Он не использует LLM и не принимает решений: готовые расчёты статуса, прогресса и риска превращаются в короткие диагностические тексты для UI.
+Модуль реализован в [`insights.py`](../../../src/control_point/analytics/insights.py). Он не использует LLM и не принимает решений: готовые расчёты статуса, прогресса и риска превращаются в короткие диагностические тексты для UI.
 
-[`InsightCalculation.calculate()`](../../src/control_point/analytics/insights.py) возвращает [`InsightPatch`](../../src/control_point/analytics/models.py): `stage_id → текст`.
+[`InsightCalculation.calculate()`](../../../src/control_point/analytics/insights.py) возвращает [`InsightPatch`](../../../src/control_point/analytics/models.py): `stage_id → текст`.
 
 ## Источник шаблонов
 
-Русские шаблоны вынесены из Python-кода в [`ru.json`](../../src/control_point/analytics/locales/ru.json). Это package resource, включённый в wheel через [`pyproject.toml`](../../pyproject.toml), поэтому текст можно менять и локализовать независимо от алгоритма.
+Русские шаблоны вынесены из Python-кода в [`ru.json`](../../../src/control_point/analytics/locales/ru.json). Это package resource, включённый в wheel через [`pyproject.toml`](../../../pyproject.toml), поэтому текст можно менять и локализовать независимо от алгоритма.
 
 ## Принцип формирования
 

@@ -1,8 +1,8 @@
 # Активность этапов в timeline
 
-Модуль реализован в [`stage_activity.py`](../../src/control_point/analytics/stage_activity.py).
+Модуль реализован в [`stage_activity.py`](../../../src/control_point/analytics/stage_activity.py).
 
-[`ActiveStageResolution.calculate()`](../../src/control_point/analytics/stage_activity.py) возвращает [`ActiveStagesPatch`](../../src/control_point/analytics/models.py): `час → tuple ID активных этапов`.
+[`ActiveStageResolution.calculate()`](../../../src/control_point/analytics/stage_activity.py) возвращает [`ActiveStagesPatch`](../../../src/control_point/analytics/models.py): `час → tuple ID активных этапов`.
 
 Используется дискретное правило полуоткрытых интервалов:
 
