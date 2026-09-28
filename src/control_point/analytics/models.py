@@ -194,6 +194,44 @@ class ActiveStagesPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class UnplannedResource:
+    """Normative resource observed when no active stage requires its class."""
+
+    window_start: datetime
+    equipment_class: EquipmentClass
+    machine_hours: float
+
+
+@dataclass(frozen=True, slots=True)
+class AllocationConflict:
+    """Normative resource that multiple active stages require in the same hour."""
+
+    window_start: datetime
+    equipment_class: EquipmentClass
+    machine_hours: float
+    candidate_stage_ids: tuple[int | str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AllocationPatch:
+    """Allocated normative hours plus resources requiring later resolution."""
+
+    allocated_machine_hours_by_stage: Mapping[int | str, Mapping[EquipmentClass, float]]
+    unplanned_resources: tuple[UnplannedResource, ...]
+    conflicts: tuple[AllocationConflict, ...]
+
+    def __post_init__(self) -> None:
+        """Copy allocation mappings and issue sequences into immutable structures."""
+        allocated_hours = {
+            stage_id: MappingProxyType(dict(machine_hours))
+            for stage_id, machine_hours in self.allocated_machine_hours_by_stage.items()
+        }
+        object.__setattr__(self, "allocated_machine_hours_by_stage", MappingProxyType(allocated_hours))
+        object.__setattr__(self, "unplanned_resources", tuple(self.unplanned_resources))
+        object.__setattr__(self, "conflicts", tuple(self.conflicts))
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyticsResult:
     """Composed result of all analytics enrichments currently enabled."""
 
@@ -201,3 +239,4 @@ class AnalyticsResult:
     kti: KtiPatch
     calendar: WorkingCalendarPatch
     active_stages: ActiveStagesPatch
+    allocation: AllocationPatch
