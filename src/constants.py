@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
@@ -14,3 +15,6 @@ EMBED_MODEL=os.getenv("EMBED_MODEL", "sergeyzh/rubert-tiny-sts-v2")
 RERANK_MODEL=os.getenv("RERANK_MODEL", "sshalimov04/ru-reranker-edge-150m")
 JOBS_COLLECTION = "job_leaves"
 JOB_HEADERS_COLLECTION = "job_headers"
+
+
+JOBS_CATALOG_PATH = Path("./useful_files/jobs_catalog.csv")

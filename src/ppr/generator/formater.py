@@ -1,4 +1,4 @@
-from models import Job
+from src.ppr.models import Job
 
 def format_job_for_vlm(job: Job) -> dict:
     return {

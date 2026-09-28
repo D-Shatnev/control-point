@@ -48,9 +48,9 @@ import re
 
 import pymorphy3
 
-from ppr.models import Job, Task, Allocation
-from ppr.generator.stages import STAGE_VERBS
-from ppr.generator.geometry import ObjectProfile, compute_all
+from src.ppr.models import Job, Task, Allocation
+from src.ppr.generator.stages import STAGE_VERBS
+from src.ppr.generator.geometry import ObjectProfile, compute_all
 
 
 # ============================================================

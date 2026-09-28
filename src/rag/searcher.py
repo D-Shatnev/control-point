@@ -5,8 +5,8 @@ from qdrant_client.models import Filter, FieldCondition, MatchAny
 from sentence_transformers import SentenceTransformer, CrossEncoder
 import pymorphy3
 
-from ppr.models import Job, Task, Allocation, Units, ResourceKind
-from constants import (
+from src.ppr.models import Job, Task, Allocation, Units, ResourceKind
+from src.constants import (
     EMBED_MODEL,
     RERANK_MODEL,
     JOBS_COLLECTION,

@@ -3,10 +3,8 @@ import re
 from pathlib import Path
 from difflib import SequenceMatcher
 
+from src.constants import JOBS_CATALOG_PATH
 
-CATALOG_PATH = Path("jobs_catalog.csv")
-
-# кеш каталога
 _CATALOG: list[tuple[str, str]] | None = None
 
 
@@ -24,7 +22,7 @@ def _load_catalog() -> list[tuple[str, str]]:
         return _CATALOG
 
     rows: list[tuple[str, str]] = []
-    with open(CATALOG_PATH, "r", encoding="utf-8") as f:
+    with open(JOBS_CATALOG_PATH, "r", encoding="utf-8") as f:
         reader = csv.reader(f)
         next(reader)  # header
         for row in reader:

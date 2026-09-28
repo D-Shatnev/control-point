@@ -25,7 +25,7 @@ import random
 import re
 from collections import defaultdict
 
-from ppr.models import Task
+from src.ppr.models import Task
 
 
 # ============================================================

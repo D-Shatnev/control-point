@@ -4,15 +4,15 @@ from csv import reader
 from datetime import datetime
 from pathlib import Path
 
-from ppr.models import Job, Task, PPR, PPRType
-from ppr.manager.ppr_manager import PPRManager
-from prompts import SITE_CONTEXT_PROMPT, JOB_DECOMPOSITION_PROMPT, TASKS_JSON_SCHEMA
-from vlm import VLMClient
-from rag import Searcher
-from ppr.generator.jobs_catalog_explorer import get_job_hierarchy
-from ppr.generator.stages import collapse_tasks
-from ppr.generator.recalc import recalc_job
-from ppr.generator.geometry import ObjectProfile
+from src.ppr.models import Job, Task, PPR, PPRType
+from src.ppr.manager.ppr_manager import PPRManager
+from src.prompts import SITE_CONTEXT_PROMPT, JOB_DECOMPOSITION_PROMPT, TASKS_JSON_SCHEMA
+from src.vlm import VLMClient
+from src.rag import Searcher
+from src.ppr.generator.jobs_catalog_explorer import get_job_hierarchy
+from src.ppr.generator.stages import collapse_tasks
+from src.ppr.generator.recalc import recalc_job
+from src.ppr.generator.geometry import ObjectProfile
 
 
 class PPRGenerator:
