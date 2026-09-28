@@ -48,6 +48,7 @@ DataQualityPatch
 | [Прогресс](analytics_progress.md) | `ProgressPatch` | Сводит план и накопленный факт. |
 | [Риски](analytics_risk.md) | `RiskPatch` | Считает необходимый темп и просрочку. |
 | [Качество данных](analytics_data_quality.md) | `DataQualityPatch` | Обнаруживает объединённые слепые зоны камеры. |
+| [Статусы](analytics_status.md) | `StatusPatch` | Причины статусов этапов, общий процент и здоровье проекта. |
 
 ## Единицы измерения
 
