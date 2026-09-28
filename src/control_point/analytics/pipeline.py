@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 
+from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     AnalyticsInput,
     AnalyticsResult,
@@ -39,25 +40,31 @@ class AnalyticsPipeline:
 
         self._validate_timezones(fact.observed_at for fact in facts)
         hourly_counts = self._max_counts_by_hour(facts)
-        timeline_start = min(hourly_counts)
-        timeline_end = max(hourly_counts)
+        first_observed_at = min(fact.observed_at for fact in facts)
+        last_observed_at = max(fact.observed_at for fact in facts)
+        first_window_start = min(hourly_counts)
+        last_window_start = max(hourly_counts)
 
         return AnalyticsTimeline(
             project_id=analytics_input.project_id,
             working_schedule=analytics_input.working_schedule,
             baseline_stages=analytics_input.baseline_stages,
-            starts_at=timeline_start,
-            ends_at=timeline_end,
+            starts_at=first_observed_at,
+            ends_at=last_observed_at,
             hours=tuple(
                 TimelineHour(window_start, hourly_counts.get(window_start, {}))
-                for window_start in self._hourly_windows(timeline_start, timeline_end)
+                for window_start in self._hourly_windows(first_window_start, last_window_start)
             ),
         )
 
     def calculate(self, analytics_input: AnalyticsInput) -> AnalyticsResult:
         """Build a timeline and apply every enrichment currently registered."""
         timeline = self.build_timeline(analytics_input)
-        return AnalyticsResult(timeline=timeline, kti=KtiNormalization().calculate(timeline))
+        return AnalyticsResult(
+            timeline=timeline,
+            kti=KtiNormalization().calculate(timeline),
+            calendar=WorkingCalendarCalculation().calculate(timeline),
+        )
 
     @staticmethod
     def _max_counts_by_hour(
