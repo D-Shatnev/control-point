@@ -51,6 +51,51 @@ def test_detect_returns_plain_detection_data() -> None:
     assert kwargs["verbose"] is False
 
 
+def test_detect_converts_rgb_input_to_bgr() -> None:
+    """Convert RGB input before passing it to the BGR-oriented YOLO backend."""
+    detector = YOLODetector.__new__(YOLODetector)
+    detector.device = "cpu"
+    detector.conf_threshold = 0.5
+    detector.imgsz = 1280
+    detector.iou_threshold = 0.7
+    detector.max_detections = 300
+
+    result = MagicMock()
+    result.boxes.xyxy.cpu.return_value.numpy.return_value = np.empty((0, 4))
+    result.boxes.conf.cpu.return_value.numpy.return_value = np.empty(0)
+    result.boxes.cls.cpu.return_value.numpy.return_value = np.empty(0)
+    model = MagicMock()
+    model.predict.return_value = [result]
+    detector.model = model
+
+    rgb_image = np.array([[[255, 0, 10]]], dtype=np.uint8)
+    detector.detect(rgb_image, color_space="RGB")
+
+    source = model.predict.call_args.kwargs["source"]
+    assert np.array_equal(source, np.array([[[10, 0, 255]]], dtype=np.uint8))
+    assert source.flags.c_contiguous
+
+
+@pytest.mark.parametrize(
+    ("image", "color_space", "error"),
+    [
+        (np.zeros((64, 64), dtype=np.uint8), "BGR", "shape"),
+        (np.zeros((64, 64, 3), dtype=np.float32), "BGR", "uint8"),
+        (np.zeros((64, 64, 3), dtype=np.uint8), "HSV", "color_space"),
+    ],
+)
+def test_detect_rejects_invalid_input(
+    image: np.ndarray,
+    color_space: str,
+    error: str,
+) -> None:
+    """Reject unsupported image layouts, data types, and color spaces."""
+    detector = YOLODetector.__new__(YOLODetector)
+
+    with pytest.raises(ValueError, match=error):
+        detector.detect(image, color_space=color_space)
+
+
 def test_load_training_args_reads_inference_settings(tmp_path: Path) -> None:
     """Read inference defaults from the training metadata adjacent to a model."""
     config_path = tmp_path / "args.yaml"
