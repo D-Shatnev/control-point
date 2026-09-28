@@ -49,6 +49,7 @@ DataQualityPatch
 | [Риски](analytics_risk.md) | `RiskPatch` | Считает необходимый темп и просрочку. |
 | [Качество данных](analytics_data_quality.md) | `DataQualityPatch` | Обнаруживает объединённые слепые зоны камеры. |
 | [Статусы](analytics_status.md) | `StatusPatch` | Причины статусов этапов, общий процент и здоровье проекта. |
+| [Insights](analytics_insights.md) | `InsightPatch` | Короткие диагностические объяснения статусов и bottleneck-техники. |
 
 ## Единицы измерения
 
