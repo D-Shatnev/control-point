@@ -7,6 +7,7 @@ import pytest
 from control_point.analytics import (
     AnalyticsInput,
     AnalyticsPipeline,
+    AnalyticsPresenter,
     BaselineStage,
     EquipmentFact,
     ProgressPatch,
@@ -574,6 +575,55 @@ def test_calculate_names_bottleneck_in_overdue_insight() -> None:
         "Дедлайн истёк 28.09.2026 10:00. Не выполнено 7 маш-ч; основное отставание — "  # noqa: RUF001
         "экскаватор: 5 маш-ч. Дальнейшие работы требуют пересмотра сроков."
     )
+
+
+def test_present_returns_json_ready_equipment_breakdown_and_project_alerts() -> None:
+    """Dashboard DTO retains the class-level evidence behind an insight."""
+    stage = BaselineStage(
+        id=1,
+        name="Pile field",
+        starts_at=datetime.fromisoformat("2026-09-28T08:00:00+03:00"),
+        deadline_at=datetime.fromisoformat("2026-09-28T12:00:00+03:00"),
+        resource_requirements=(
+            ResourceRequirement(EquipmentClass.DRILLING_PILE_RIG, 5),
+            ResourceRequirement(EquipmentClass.DUMP_TRUCK, 2),
+        ),
+    )
+    result = AnalyticsPipeline().calculate(
+        make_input(
+            make_fact("2026-09-28T08:15:00+03:00", drilling_pile_rig=1, dump_truck=1),
+            make_fact("2026-09-28T10:15:00+03:00"),
+            baseline_stages=(stage,),
+        )
+    )
+
+    dashboard = AnalyticsPresenter().present(result).to_dict()
+
+    assert dashboard["project_status"] == {
+        "total_progress_percent": 28.57,
+        "global_health": "red",
+        "current_stage_ids": [1],
+    }
+    assert dashboard["stages"][0]["metrics"]["planned_speed"] == 1.75
+    assert dashboard["stages"][0]["equipment_breakdown"] == [
+        {
+            "equipment_class": "drilling_pile_rig",
+            "name": "Буровая/сваебойная установка",
+            "planned_hours": 5,
+            "fact_hours": 1,
+            "remaining_hours": 4,
+            "progress_percent": 20.0,
+        },
+        {
+            "equipment_class": "dump_truck",
+            "name": "Самосвал",
+            "planned_hours": 2,
+            "fact_hours": 1,
+            "remaining_hours": 1,
+            "progress_percent": 50.0,
+        },
+    ]
+    assert dashboard["project_alerts"][0]["type"] == "blind_spot"
 
 
 @pytest.mark.parametrize(

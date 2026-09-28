@@ -30,6 +30,7 @@ from control_point.analytics.models import (
     WorkingSchedule,
 )
 from control_point.analytics.pipeline import AnalyticsPipeline
+from control_point.analytics.presentation import AnalyticsDashboard, AnalyticsPresenter
 from control_point.analytics.progress import ProgressCalculation
 from control_point.analytics.risk import RiskCalculation
 from control_point.analytics.stage_activity import ActiveStageResolution
@@ -40,8 +41,10 @@ __all__ = [
     "ActiveStageResolution",
     "ActiveStagesPatch",
     "AllocationPatch",
+    "AnalyticsDashboard",
     "AnalyticsInput",
     "AnalyticsPipeline",
+    "AnalyticsPresenter",
     "AnalyticsResult",
     "AnalyticsTimeline",
     "BaselineStage",
