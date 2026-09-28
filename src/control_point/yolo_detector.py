@@ -67,7 +67,7 @@ class YOLODetector:
             if training_args_path is not None
             else model_path.with_name("args.yaml")
         )
-        training_args = self._load_training_args(config_path)
+        training_args = self.load_training_args(config_path)
 
         self.device = device
         self.conf_threshold = conf_threshold
@@ -79,7 +79,7 @@ class YOLODetector:
         self._warmup()
 
     @staticmethod
-    def _load_training_args(path: Path) -> dict[str, Any]:
+    def load_training_args(path: Path) -> dict[str, Any]:
         """Read training settings when the checkpoint ships with args.yaml."""
         if not path.is_file():
             return {}
