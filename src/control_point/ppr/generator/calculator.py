@@ -72,10 +72,10 @@ import re
 
 import pymorphy3
 
-from src.ppr.models import Job, Task, Allocation
-from src.ppr.generator.stages import STAGE_VERBS
-from src.ppr.generator.geometry import ObjectProfile, compute_all
-from src.ppr.generator.morphology import lemma, is_noun
+from control_point.ppr.models import Job, Task, Allocation
+from control_point.ppr.generator.stages import STAGE_VERBS
+from control_point.ppr.generator.geometry import ObjectProfile, compute_all
+from control_point.ppr.generator.morphology import lemma, is_noun
 
 
 # ============================================================

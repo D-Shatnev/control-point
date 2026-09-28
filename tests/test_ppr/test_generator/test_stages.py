@@ -1,5 +1,5 @@
-from ppr.models import Task, Units
-from src.ppr.generator.stages import collapse_tasks, classify_tasks
+from control_point.ppr.models import Task, Units
+from control_point.ppr.generator.stages import collapse_tasks, classify_tasks
 
 ONE_STAGE_TASKS = [
     "Разработка грунта в отвал экскаваторами \"драглайн\" одноковшовыми электрическими шагающими при работе на гидроэнергетическом строительстве с ковшом вместимостью: 15 м3, группа грунтов 1",

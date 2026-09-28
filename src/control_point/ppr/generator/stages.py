@@ -29,8 +29,8 @@ import random
 import re
 from collections import defaultdict
 
-from src.ppr.generator.morphology import is_noun, lemma
-from src.ppr.models import Task
+from control_point.ppr.generator.morphology import is_noun, lemma
+from control_point.ppr.models import Task
 
 
 # Слова-маркеры модификаторов.

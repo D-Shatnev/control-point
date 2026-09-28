@@ -6,8 +6,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from src.ppr.generator.geometry import ObjectProfile
-from src.ppr import PPRManager
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr import PPRManager
 
 from server.database import get_db
 from server.models.db import Site
@@ -168,7 +168,7 @@ def patch_profile(
     После сохранения профиля — пересчитывает все Job в PPRRecord
     от норматива и сохраняет результат в jobs_json.
     """
-    from ppr.generator.calculator import recalc_job
+    from control_point.ppr.generator.calculator import recalc_job
     from server.models.db import PPRRecord
 
     site = _get_site_or_404(site_id, db)

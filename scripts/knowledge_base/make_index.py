@@ -10,7 +10,7 @@ from qdrant_client.models import (
     PayloadSchemaType,
 )
 from sentence_transformers import SentenceTransformer
-from src.constants import EMBED_MODEL, QDRANT_HOST, QDRANT_PORT, JOBS_COLLECTION, JOB_HEADERS_COLLECTION
+from control_point.constants import EMBED_MODEL, QDRANT_HOST, QDRANT_PORT, JOBS_COLLECTION, JOB_HEADERS_COLLECTION
 
 
 QDRANT_TIMEOUT = 60

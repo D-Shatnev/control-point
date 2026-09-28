@@ -2,7 +2,7 @@ import csv
 import re
 from difflib import SequenceMatcher
 
-from src.constants import JOBS_CATALOG_PATH
+from control_point.constants import JOBS_CATALOG_PATH
 
 
 def _normalize(text: str) -> str:

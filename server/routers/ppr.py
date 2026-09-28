@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from server.database import get_db
 from server.models.db import Site, PPRRecord
 from server.models.schemas import PPROut, PPRUpdate
-from src.ppr.models import PPR
-from src.ppr.manager.ppr_manager import PPRManager
+from control_point.ppr.models import PPR
+from control_point.ppr.manager.ppr_manager import PPRManager
 from server.services.ppr_service import initialize_ppr_for_record
 from fastapi.responses import FileResponse
 

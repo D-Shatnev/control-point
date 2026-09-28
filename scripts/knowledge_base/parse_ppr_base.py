@@ -7,8 +7,8 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.ppr.models import Job, Task, Allocation, ResourceKind, Units, Unit
-from src.ppr import PPRManager
+from control_point.ppr.models import Job, Task, Allocation, ResourceKind, Units, Unit
+from control_point.ppr import PPRManager
 
 
 STORAGE = Path(__file__).resolve().parent

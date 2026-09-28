@@ -15,7 +15,7 @@ import torch.nn as nn
 from PIL import Image
 from torchvision import models, transforms
 
-from src.constants import TABLES_DETECTOR_DEVICE
+from control_point.constants import TABLES_DETECTOR_DEVICE
 
 
 log = logging.getLogger(__name__)

@@ -1,6 +1,6 @@
-from src.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
-from src.vlm.client import VLMClient
-from src.vlm.errors import VLMError
+from control_point.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
+from control_point.vlm.client import VLMClient
+from control_point.vlm.errors import VLMError
 
 def get_client() -> VLMClient:
     return VLMClient(

@@ -5,7 +5,7 @@ from typing import Any
 
 import requests
 
-from src.vlm.errors import VLMError
+from control_point.vlm.errors import VLMError
 
 class VLMClient:
     """

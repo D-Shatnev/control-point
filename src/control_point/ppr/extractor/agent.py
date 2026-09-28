@@ -5,10 +5,10 @@ from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from src.ppr.models import PPR
-from src.ppr.extractor.tools import describe_pages, get_pages_content
-from src.prompts.agent import INSTRUCTIONS
-from src.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
+from control_point.ppr.models import PPR
+from control_point.ppr.extractor.tools import describe_pages, get_pages_content
+from control_point.prompts.agent import INSTRUCTIONS
+from control_point.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
 
 
 @dataclass

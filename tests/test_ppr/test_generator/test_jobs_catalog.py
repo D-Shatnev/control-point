@@ -1,4 +1,4 @@
-from src.ppr.generator.jobs_catalog import get_job_hierarchy
+from control_point.ppr.generator.jobs_catalog import get_job_hierarchy
 
 def test_jobs_hierarchy():
     """Проверяет правильность построения иерархии работ в разных случаях."""

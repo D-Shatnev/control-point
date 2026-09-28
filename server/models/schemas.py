@@ -4,8 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from src.ppr.models import PPR, PPRType, ObjectType
-from src.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.models import PPR, PPRType, ObjectType
+from control_point.ppr.generator.geometry import ObjectProfile
 
 
 # ============================================================

@@ -6,11 +6,11 @@ from pathlib import Path
 
 from server.models.db import PPRRecord, Site
 #from ppr.extractor.agent import parse_ppr
-from src.ppr.generator.generator import PPRGenerator
-from src.ppr.generator.geometry import ObjectProfile
-from src.ppr.manager.ppr_manager import PPRManager
-from src.ppr.models import PPR
-from src.vlm import get_client
+from control_point.ppr.generator.generator import PPRGenerator
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.manager.ppr_manager import PPRManager
+from control_point.ppr.models import PPR
+from control_point.vlm import get_client
 
 
 async def initialize_ppr_for_record(record: PPRRecord, db) -> None:

@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from src.ppr.models import (
+from control_point.ppr.models import (
     PPR, Job, Task, Allocation,
     PPRType, ResourceKind, ObjectType, Units
 )

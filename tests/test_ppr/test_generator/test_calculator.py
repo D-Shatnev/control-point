@@ -1,7 +1,7 @@
 import json
-from src.ppr import PPRManager
-from src.ppr.generator.geometry import ObjectProfile
-from src.ppr.generator.calculator import recalculate_job
+from control_point.ppr import PPRManager
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.generator.calculator import recalculate_job
 
 JOB_EXAMPLE= """
         {
