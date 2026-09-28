@@ -1,0 +1,102 @@
+# YOLO-детектор
+
+## Импорт
+
+```python
+from control_point.yolo_detector import YOLODetector
+```
+
+## Создание экземпляра детектора
+
+Создайте `YOLODetector` один раз при запуске приложения и переиспользуйте его для всех кадров. Загрузка модели и прогрев выполняются в конструкторе.
+
+```python
+detector = YOLODetector(
+    model_path="data/models/best.pt",
+    device="cuda:0",
+    conf_threshold=0.25,
+)
+```
+
+Используйте `device="cpu"`, если CUDA недоступна:
+
+```python
+detector = YOLODetector(device="cpu")
+```
+
+Не создавайте детектор для каждого кадра:
+
+```python
+# Некорректно: модель загружается и прогревается для каждого кадра.
+def process_frame(frame: np.ndarray) -> None:
+    detector = YOLODetector()
+    detections = detector.detect(frame)
+```
+
+```python
+# Корректно: используйте уже созданный детектор.
+detector = YOLODetector()
+
+
+def process_frame(frame: np.ndarray) -> None:
+    detections = detector.detect(frame)
+```
+
+## Детекция объектов
+
+Передавайте трёхканальное изображение NumPy с формой `(height, width, 3)`. Принимаются BGR-изображения из OpenCV и RGB-изображения.
+
+```python
+import cv2
+
+image = cv2.imread("data/debug/Screenshot_18.png")
+if image is None:
+    raise FileNotFoundError("Input image could not be read")
+
+detections = detector.detect(image)
+```
+
+`detect()` возвращает список объектов `Detection`. Поле `bbox` содержит пиксельные координаты в порядке `(xmin, ymin, xmax, ymax)`.
+
+```python
+for detection in detections:
+    print(
+        detection.class_id,
+        detection.class_name,
+        detection.confidence,
+        detection.bbox,
+    )
+```
+
+## Отрисовка детекций через OpenCV
+
+```python
+for detection in detections:
+    xmin, ymin, xmax, ymax = (round(value) for value in detection.bbox)
+    label = f"{detection.class_name} {detection.confidence:.2f}"
+
+    cv2.rectangle(image, (xmin, ymin), (xmax, ymax), (0, 255, 0), 2)
+    cv2.putText(
+        image,
+        label,
+        (xmin, max(ymin - 8, 18)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        (0, 255, 0),
+        2,
+    )
+
+cv2.imwrite("data/debug/Screenshot_18_detections.png", image)
+```
+
+## Настройка запуска
+
+Задайте `conf_threshold` при создании детектора. Допустимый диапазон — от `0.0` до `1.0`.
+
+```python
+strict_detector = YOLODetector(
+    model_path="data/models/best.pt",
+    device="cuda:0",
+    conf_threshold=0.7,
+)
+```
