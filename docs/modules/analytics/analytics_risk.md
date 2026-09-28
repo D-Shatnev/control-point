@@ -9,8 +9,11 @@
 ```text
 W_rem = remaining_work_hours
 T_avail = available_working_hours
+Nplan = planned_speed
 Nreq = W_rem / T_avail
 ```
+
+`planned_speed` рассчитывается один раз по полному календарному интервалу этапа и сохраняется в `StageRisk`; status, insights и presentation используют это готовое значение без повторного вычисления.
 
 Пример:
 

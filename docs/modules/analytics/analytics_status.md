@@ -42,6 +42,8 @@ Nreq / Nplan = 1.24 > 1.2
 → status=red, reason=speed_exceeded
 ```
 
+`Nplan` в status поступает как `planned_speed` из risk-модуля и не пересчитывается повторно.
+
 ## Два разных красных состояния
 
 ```text
