@@ -1,5 +1,6 @@
 """Public contracts for on-the-fly project analytics."""
 
+from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     AnalyticsInput,
     AnalyticsResult,
@@ -9,6 +10,7 @@ from control_point.analytics.models import (
     KtiPatch,
     ResourceRequirement,
     TimelineHour,
+    WorkingCalendarPatch,
     WorkingSchedule,
 )
 from control_point.analytics.normalization import KtiNormalization
@@ -27,5 +29,7 @@ __all__ = [
     "KtiPatch",
     "ResourceRequirement",
     "TimelineHour",
+    "WorkingCalendarCalculation",
+    "WorkingCalendarPatch",
     "WorkingSchedule",
 ]
