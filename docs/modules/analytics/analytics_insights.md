@@ -6,7 +6,7 @@
 
 ## Источник шаблонов
 
-Русские шаблоны вынесены из Python-кода в [`ru.json`](../../../src/control_point/analytics/locales/ru.json). Это package resource, включённый в wheel через [`pyproject.toml`](../../../pyproject.toml), поэтому текст можно менять и локализовать независимо от алгоритма.
+Русские шаблоны вынесены в [`ru.json`](../../../src/control_point/analytics/locales/ru.json). Это package resource, включённый в wheel через [`pyproject.toml`](../../../pyproject.toml), поэтому текст можно менять и локализовать независимо от алгоритма.
 
 ## Принцип формирования
 

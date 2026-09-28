@@ -97,4 +97,4 @@ global_health → warning
 current_stage_ids = (1, 2)
 ```
 
-Blind spots не изменяют status или global_health. Они остаются независимыми предупреждениями из [`analytics_data_quality.md`](analytics_data_quality.md), чтобы не путать проблемы видеоданных с отставанием стройки.
+Blind spots не изменяют status или global_health. Они остаются независимыми предупреждениями из [`analytics_data_quality.md`](analytics_data_quality.md), чтобы не путать проблемы данных с отставанием стройки.
