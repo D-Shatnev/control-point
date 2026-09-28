@@ -1,8 +1,11 @@
 """Public contracts for on-the-fly project analytics."""
 
+from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     ActiveStagesPatch,
+    AllocationConflict,
+    AllocationPatch,
     AnalyticsInput,
     AnalyticsResult,
     AnalyticsTimeline,
@@ -11,6 +14,7 @@ from control_point.analytics.models import (
     KtiPatch,
     ResourceRequirement,
     TimelineHour,
+    UnplannedResource,
     WorkingCalendarPatch,
     WorkingSchedule,
 )
@@ -22,6 +26,8 @@ from control_point.equipment import EquipmentClass
 __all__ = [
     "ActiveStageResolution",
     "ActiveStagesPatch",
+    "AllocationConflict",
+    "AllocationPatch",
     "AnalyticsInput",
     "AnalyticsPipeline",
     "AnalyticsResult",
@@ -31,8 +37,10 @@ __all__ = [
     "EquipmentFact",
     "KtiNormalization",
     "KtiPatch",
+    "ResourceAllocation",
     "ResourceRequirement",
     "TimelineHour",
+    "UnplannedResource",
     "WorkingCalendarCalculation",
     "WorkingCalendarPatch",
     "WorkingSchedule",
