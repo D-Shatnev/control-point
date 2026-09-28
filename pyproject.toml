@@ -24,6 +24,8 @@ dependencies = [
     "torchvision==0.26.0+cpu", #NOTE: локальное использование - изменить на проде
     "ultralytics>=8.4.50",
     "uvicorn==0.38.0",
+    "numpy>=2.5.3",
+    "opencv-python>=5.0.0.93",
 ]
 
 #NOTE: локальное использование - удалить на проде

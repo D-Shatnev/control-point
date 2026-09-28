@@ -44,6 +44,9 @@ venv/
 !/data/input/.gitkeep
 /data/output/*
 !/data/output/.gitkeep
+!/data/output/data.yaml
+!/data/models/
+!/data/models/**
 
 # директория с файлами и скриптами для создания базы знаний
 /storage/base
