@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import yaml
@@ -62,11 +62,7 @@ class YOLODetector:
             raise ValueError("conf_threshold must be between 0.0 and 1.0")
 
         model_path = Path(model_path)
-        config_path = (
-            Path(training_args_path)
-            if training_args_path is not None
-            else model_path.with_name("args.yaml")
-        )
+        config_path = Path(training_args_path) if training_args_path is not None else model_path.with_name("args.yaml")
         training_args = self.load_training_args(config_path)
 
         self.device = device
@@ -128,23 +124,40 @@ class YOLODetector:
             verbose=False,
         )
 
-    def detect(self, image: np.ndarray) -> list[Detection]:
-        """Detect objects in an RGB or BGR image.
+    def detect(
+        self,
+        image: np.ndarray,
+        *,
+        color_space: Literal["BGR", "RGB"] = "BGR",
+    ) -> list[Detection]:
+        """Detect objects in an unsigned 8-bit RGB or BGR image.
 
         Args:
-            image: Image data with shape (height, width, channels).
+            image: Image data with shape (height, width, 3) and uint8 values.
+            color_space: Channel order of image. BGR is the default for OpenCV
+                compatibility; RGB input is converted to BGR before inference.
 
         Returns:
             Object detections in model confidence order.
 
         Raises:
-            ValueError: If the input is not a three-channel image.
+            TypeError: If image is not a NumPy array.
+            ValueError: If image does not use three channels, uint8 values, or a
+                supported channel order.
         """
+        if not isinstance(image, np.ndarray):
+            raise TypeError("image must be a NumPy array")
         if image.ndim != 3 or image.shape[2] != 3:
             raise ValueError("image must have shape (height, width, 3)")
+        if image.dtype != np.uint8:
+            raise ValueError("image must use uint8 values")
+        if color_space not in {"BGR", "RGB"}:
+            raise ValueError('color_space must be "BGR" or "RGB"')
+
+        source = image if color_space == "BGR" else np.ascontiguousarray(image[..., ::-1])
 
         result = self.model.predict(
-            source=image,
+            source=source,
             device=self.device,
             imgsz=self.imgsz,
             conf=self.conf_threshold,
