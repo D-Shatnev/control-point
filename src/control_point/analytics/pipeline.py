@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 
+from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     AnalyticsInput,
@@ -61,11 +62,14 @@ class AnalyticsPipeline:
     def calculate(self, analytics_input: AnalyticsInput) -> AnalyticsResult:
         """Build a timeline and apply every enrichment currently registered."""
         timeline = self.build_timeline(analytics_input)
+        kti = KtiNormalization().calculate(timeline)
+        active_stages = ActiveStageResolution().calculate(timeline)
         return AnalyticsResult(
             timeline=timeline,
-            kti=KtiNormalization().calculate(timeline),
+            kti=kti,
             calendar=WorkingCalendarCalculation().calculate(timeline),
-            active_stages=ActiveStageResolution().calculate(timeline),
+            active_stages=active_stages,
+            allocation=ResourceAllocation().calculate(timeline, kti, active_stages),
         )
 
     @staticmethod
