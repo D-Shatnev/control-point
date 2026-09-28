@@ -7,7 +7,6 @@ from importlib.resources import files
 from math import isclose
 from typing import Any
 
-from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     AnalyticsTimeline,
     BaselineStage,
@@ -75,7 +74,7 @@ class InsightCalculation:
                 bottleneck_hours=self._number(bottleneck_hours),
             )
 
-        delta_percent = self._speed_delta_percent(timeline, stage, progress, risk)
+        delta_percent = self._speed_delta_percent(risk)
         template_key = f"{reason.value}_{template_suffix}"
         return self._templates[template_key].format(
             delta_percent=self._number(delta_percent),
@@ -119,20 +118,9 @@ class InsightCalculation:
         return f"{', '.join(names[:-1])} и {names[-1]}"
 
     @staticmethod
-    def _speed_delta_percent(
-        timeline: AnalyticsTimeline,
-        stage: BaselineStage,
-        progress: StageProgress,
-        risk: StageRisk,
-    ) -> float:
+    def _speed_delta_percent(risk: StageRisk) -> float:
         """Return required-speed excess over the baseline speed in percent."""
-        total_working_hours = WorkingCalendarCalculation.available_hours_between(
-            timeline,
-            stage.starts_at,
-            stage.deadline_at,
-        )
-        planned_speed = progress.planned_hours / total_working_hours
-        return (risk.required_speed / planned_speed - 1) * 100
+        return (risk.required_speed / risk.planned_speed - 1) * 100
 
     @staticmethod
     def _number(value: float | None) -> str:

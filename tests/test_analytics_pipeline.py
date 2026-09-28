@@ -283,7 +283,7 @@ def test_calculate_returns_required_speed_for_remaining_stage_work() -> None:
     )
 
     risk = result.risk.by_stage[1]
-    assert (risk.remaining_work_hours, risk.available_working_hours) == (3, 3)
+    assert (risk.remaining_work_hours, risk.available_working_hours, risk.planned_speed) == pytest.approx((3, 3, 4 / 3))
     assert risk.required_speed == 1
     assert risk.is_overdue is False
 

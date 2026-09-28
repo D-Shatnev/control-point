@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from control_point.analytics.calendar import WorkingCalendarCalculation
 from control_point.analytics.models import (
     ActiveStagesPatch,
     AnalyticsTimeline,
@@ -55,18 +54,12 @@ class StatusCalculation:
         if progress.remaining_hours <= 1e-9:
             return StageStatusInfo(StageStatus.COMPLETED, StageStatusReason.COMPLETED)
 
-        total_working_hours = WorkingCalendarCalculation.available_hours_between(
-            timeline,
-            stage.starts_at,
-            stage.deadline_at,
-        )
         if risk.is_overdue:
             return StageStatusInfo(StageStatus.RED, StageStatusReason.OVERDUE)
-        if risk.available_working_hours <= 1e-9 or total_working_hours <= 1e-9:
+        if risk.available_working_hours <= 1e-9 or risk.planned_speed is None:
             return StageStatusInfo(StageStatus.RED, StageStatusReason.DEADLINE_UNREACHABLE)
 
-        planned_speed = progress.planned_hours / total_working_hours
-        speed_ratio = risk.required_speed / planned_speed
+        speed_ratio = risk.required_speed / risk.planned_speed
         if speed_ratio > 1.2:
             return StageStatusInfo(StageStatus.RED, StageStatusReason.SPEED_EXCEEDED)
         if speed_ratio > 1.0:

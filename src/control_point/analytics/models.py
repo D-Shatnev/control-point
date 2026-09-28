@@ -237,6 +237,7 @@ class StageRisk:
 
     remaining_work_hours: float | None
     available_working_hours: float
+    planned_speed: float | None
     required_speed: float | None
     is_overdue: bool
 
