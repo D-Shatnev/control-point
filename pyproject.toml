@@ -40,6 +40,9 @@ where = ["src"]
 include = ["*"]
 exclude = ["tests*"]
 
+[tool.setuptools.package-data]
+"control_point.analytics" = ["locales/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
