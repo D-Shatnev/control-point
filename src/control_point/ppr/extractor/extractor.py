@@ -1,20 +1,36 @@
+"""Orchestrate one bounded PPR extraction run from a PDF document."""
+
+from collections.abc import Callable
 from pathlib import Path
+
 from pydantic_ai import UsageLimits
 from pydantic_ai.exceptions import UsageLimitExceeded
 
 from control_point.constants import TABLES_DETECTION_MODEL_PATH
-from control_point.ppr.extractor.agent import PPR, PPRDeps, get_agent
+from control_point.ppr.extractor.agent import get_agent
+from control_point.ppr.extractor.dependencies import PPRDeps
 from control_point.ppr.extractor.tables_detector import detect_tables_in_pdf
+from control_point.ppr.models import PPR
 
 
 class PPRExtractor:
-    @staticmethod
-    async def parse_ppr(pdf_path: Path|str) -> PPR | None:
-        """Запускает агента на PDF и возвращает PPR (или None при превышении лимита)."""
-        pdf_path = Path(pdf_path)
-        agent = get_agent()
+    """Parse PDFs through the existing table detection and agent workflow."""
 
-        tables_map = detect_tables_in_pdf(
+    def __init__(
+        self,
+        agent_factory: Callable[[], object] = get_agent,
+        table_detector: Callable[[str | Path, str | Path], dict[int, bool]] = detect_tables_in_pdf,
+    ) -> None:
+        """Inject external services while retaining production defaults."""
+        self._agent_factory = agent_factory
+        self._table_detector = table_detector
+
+    async def parse_ppr(self, pdf_path: Path | str) -> PPR | None:
+        """Run the extraction agent and return a PPR or ``None`` when its limit is exceeded."""
+        pdf_path = Path(pdf_path)
+        agent = self._agent_factory()
+
+        tables_map = self._table_detector(
             model_path=TABLES_DETECTION_MODEL_PATH,
             pdf_path=pdf_path,
         )
@@ -28,7 +44,7 @@ class PPRExtractor:
                 deps=deps,
                 usage_limits=limits,
             )
-        except UsageLimitExceeded as e:
+        except UsageLimitExceeded:
             return None
 
         return result.output

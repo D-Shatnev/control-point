@@ -1,93 +1,21 @@
-"""
-Пересчёт нормативов ФСНБ под конкретный объект.
+"""Scale normative task quantities from site geometry without mutating the source job.
 
-НАЗНАЧЕНИЕ:
-    База знаний ФСНБ содержит НОРМАТИВЫ — сколько маш.-часов,
-    материалов и труда тратится на ЕДИНИЦУ работы.
-
-    Для конкретного объекта нужно пересчитать эти нормативы
-    в фактические значения.
-
-МОДЕЛЬ ДАННЫХ Task:
-    name               — название работы;
-    unit               — единица измерения (м³, м², м);
-    measure_multiplier — на сколько единиц дана норма (1000, 100, 1);
-    volume             — ТЕКУЩИЙ объём работы на объекте;
-    allocations        — список ресурсов с quantity.
-
-    ДВА СОСТОЯНИЯ Task:
-
-    A. НЕ пересчитана (volume = None):
-        measure_multiplier = 1000
-        quantity = 115.36 маш.-час          ← норматив на 1000 м³
-        volume = None
-
-    B. Пересчитана (volume задан):
-        measure_multiplier = 1000
-        quantity = 1253.67 маш.-час         ← фактическое для объекта
-        volume = 10867.5                    ← фактический объём
-
-    Норматив восстанавливается формулой:
-        норматив = quantity × measure_multiplier / volume
-    (только для состояния B).
-
-АЛГОРИТМ (идемпотентный):
-
-    Для каждой Task:
-
-    1. Находим метрику geometry по паре (сказуемое, подлежащее).
-
-    2. Если метрика не найдена:
-        - volume = None;
-        - quantity не трогаем.
-
-    3. Если метрика найдена:
-        V_new = metrics[metric_key]
-
-        База для коэффициента:
-        - если volume уже задан → берём ТЕКУЩИЙ volume
-          (так мы сначала нормализуем quantity, а потом пересчитываем);
-        - если volume = None → берём measure_multiplier
-          (первый пересчёт от норматива).
-
-        k = V_new / V_base
-
-        quantity = quantity × k
-        volume   = V_new
-
-    Проверка идемпотентности:
-        Пересчёт с V_new = 20000 (при volume = 10867.5, quantity = 1253.67):
-            k = 20000 / 10867.5 = 1.841
-            quantity = 1253.67 × 1.841 = 2308.0
-        Норматив сохраняется:
-            2308.0 × 1000 / 20000 = 115.4 ✅
-
-ИЗВЛЕЧЕНИЕ (СКАЗУЕМОЕ, ПОДЛЕЖАЩЕЕ):
-    Сказуемое — первый глагол из STAGE_VERBS в названии.
-    Подлежащее — первое СУЩЕСТВИТЕЛЬНОЕ после сказуемого.
-    Часть речи определяется через pymorphy3.
+A recognized action/object pair selects an object geometry metric. Standards
+are preferred as the normative base; otherwise the existing quantity is used.
+Repeated calculations retain the original normative ratio.
 """
 
 import re
 
-import pymorphy3
-
-from control_point.ppr.models import Job, Task, Allocation
-from control_point.ppr.generator.stages import STAGE_VERBS
 from control_point.ppr.generator.geometry import ObjectProfile, compute_all
-from control_point.ppr.generator.morphology import lemma, is_noun
+from control_point.ppr.generator.morphology import is_noun, lemma
+from control_point.ppr.generator.stages import STAGE_VERBS
+from control_point.ppr.models import Allocation, Job, Task
 
-
-# ============================================================
-# Маппинг (сказуемое, подлежащее) → метрика geometry
-# ============================================================
-#
-# Ключ — пара лемм (глагол, существительное).
-# Значение — имя метрики из compute_all(profile).
-# Пары, которых нет в словаре, НЕ пересчитываются.
+# Normalized action/object pairs mapped to keys returned by compute_all().
 
 METRIC_MAP: dict[tuple[str, str], str] = {
-    # --- ЗЕМЛЯНЫЕ ---
+    # Earthworks
     ("разработка", "грунт"):            "pit_volume",
     ("разработка", "котлован"):         "pit_volume",
     ("разработка", "выемка"):           "pit_volume",
@@ -106,7 +34,7 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("планировка", "площадь"):          "grading_area",
     ("срезка", "грунт"):                "grading_area",
 
-    # --- ФУНДАМЕНТ ---
+    # Foundations
     ("устройство", "фундамент"):        "foundation_slab_volume",
     ("устройство", "плита"):            "foundation_slab_volume",
     ("бетонирование", "фундамент"):     "foundation_slab_volume",
@@ -118,11 +46,11 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("монтаж", "фундамент"):            "foundation_slab_volume",
     ("монтаж", "плита"):                "foundation_slab_volume",
 
-    # --- МОНОЛИТ ---
+    # Cast-in-place concrete
     ("бетонирование", "перекрытие"):    "floor_slab_volume",
     ("бетонирование", "покрытие"):      "floor_slab_volume",
 
-    # --- СТЕНЫ ---
+    # Walls
     ("кладка", "стена"):                "masonry_volume",
     ("кладка", "перегородка"):          "masonry_volume",
     ("кладка", "кирпич"):               "masonry_volume",
@@ -136,7 +64,7 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("облицовка", "стена"):             "wall_area",
     ("облицовка", "фасад"):             "wall_area",
 
-    # --- КРОВЛЯ ---
+    # Roofing
     ("устройство", "кровля"):           "roof_area",
     ("монтаж", "кровля"):               "roof_area",
     ("устройство", "покрытие"):         "roof_area",
@@ -148,14 +76,14 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("устройство", "металлочерепица"):  "roof_area",
     ("устройство", "черепица"):         "roof_area",
 
-    # --- ГИДРОИЗОЛЯЦИЯ ---
+    # Waterproofing
     ("устройство", "гидроизоляция"):    "building_footprint_area",
     ("монтаж", "гидроизоляция"):        "building_footprint_area",
     ("устройство", "изоляция"):         "building_footprint_area",
     ("монтаж", "изоляция"):             "building_footprint_area",
     ("устройство", "мембрана"):         "building_footprint_area",
 
-    # --- РАЗНОЕ ---
+    # Other
     ("устройство", "отмостка"):         "building_perimeter",
     ("устройство", "цоколь"):           "building_perimeter",
     ("устройство", "парапет"):          "roof_area",
@@ -170,15 +98,8 @@ METRIC_MAP_NORM: dict[tuple[str, str], str] = {
 }
 
 def extract_verb_subject(name: str) -> tuple[str, str] | None:
-    """
-    Извлекает пару (сказуемое, подлежащее) из названия таски.
-
-    СКАЗУЕМОЕ — первый глагол из STAGE_VERBS.
-    ПОДЛЕЖАЩЕЕ — первое СУЩЕСТВИТЕЛЬНОЕ после сказуемого.
-
-    Возвращает (verb_lemma, subject_lemma) или None.
-    """
-    words = re.findall(r"[а-яёa-z]+", name.lower())
+    """Extract the first configured action and subsequent noun from a task name."""
+    words = re.findall(r"[\u0430-\u044f\u0451a-z]+", name.lower())
 
     verb_lemma = None
     verb_pos = -1
@@ -192,7 +113,7 @@ def extract_verb_subject(name: str) -> tuple[str, str] | None:
     if verb_lemma is None:
         return None
 
-    # --- подлежащее ---
+    # First noun following the action.
     for w in words[verb_pos + 1:]:
         if is_noun(w):
             subject_lemma = lemma(w)
@@ -202,29 +123,24 @@ def extract_verb_subject(name: str) -> tuple[str, str] | None:
     return None
 
 def find_metric(task: Task) -> str | None:
-    """Находит метрику geometry по паре (сказуемое, подлежащее)."""
+    """Find the geometry metric mapped to a task's action/object pair."""
     pair = extract_verb_subject(task.name)
     if pair is None:
         return None
     return METRIC_MAP_NORM.get(pair)
 
+
+def _scaled_quantity(allocation: Allocation, coefficient: float) -> float | None:
+    """Scale the normative value when present, otherwise retain an unknown quantity."""
+    base_quantity = allocation.standard if allocation.standard is not None else allocation.quantity
+    return base_quantity * coefficient if base_quantity is not None else None
+
+
 def recalculate_job(
     job: Job,
     profile: ObjectProfile
 ) -> Job:
-    """
-    Пересчитывает нормативы Job под конкретный объект.
-
-    ИДЕМПОТЕНТНО: можно вызывать повторно, норматив не теряется.
-    Оригинальный Job не изменяется — возвращается новый.
-
-    Args:
-        job (Job) — Job из базы знаний;
-        profile (ObjectProfile) — ObjectProfile конкретного объекта;
-
-    Returns:
-        Job: новый Job с пересчитанными values.
-    """
+    """Return a new job with recognized normative quantities scaled to the profile."""
     metrics = compute_all(profile)
 
     new_tasks: list[Task] = []
@@ -265,15 +181,15 @@ def recalculate_job(
 
         new_allocations = [
             Allocation(
-                resource_name=a.resource_name,
-                resource_kind=a.resource_kind,
-                quantity=(a.standard * k) if a.standard is not None else None,
-                standard=a.standard,
-                unit=a.unit,
-                start_datetime=a.start_datetime,
-                stop_datetime=a.stop_datetime
+                resource_name=allocation.resource_name,
+                resource_kind=allocation.resource_kind,
+                quantity=_scaled_quantity(allocation, k),
+                standard=allocation.standard,
+                unit=allocation.unit,
+                start_datetime=allocation.start_datetime,
+                stop_datetime=allocation.stop_datetime,
             )
-            for a in task.allocations
+            for allocation in task.allocations
         ]
 
         new_tasks.append(Task(

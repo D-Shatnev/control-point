@@ -1,8 +1,9 @@
 import csv
 import re
 from difflib import SequenceMatcher
+from importlib.resources import files
 
-from control_point.constants import JOBS_CATALOG_PATH
+_CATALOG_RESOURCE = files("control_point.ppr").joinpath("resources/jobs_catalog.csv")
 
 
 def _normalize(text: str) -> str:
@@ -13,15 +14,15 @@ def _normalize(text: str) -> str:
 
 
 def _load_catalog() -> list[tuple[str, str]]:
-    """Читает csv, возвращает список (code, name)."""
+    """Load and cache ``(code, name)`` rows from the bundled CSV catalog."""
     if not hasattr(_load_catalog, "catalog"):
         _load_catalog.catalog = None
-        
+
     if _load_catalog.catalog is not None:
         return _load_catalog.catalog
 
     rows: list[tuple[str, str]] = []
-    with open(JOBS_CATALOG_PATH, "r", encoding="utf-8") as f:
+    with _CATALOG_RESOURCE.open(encoding="utf-8") as f:
         reader = csv.reader(f)
         next(reader)  # header
         for row in reader:
@@ -36,7 +37,7 @@ def _load_catalog() -> list[tuple[str, str]]:
 
 
 def _similarity(a: str, b: str) -> float:
-    """SequenceMatcher по нормализованным строкам."""
+    """Compare normalized strings with ``SequenceMatcher``."""
     return SequenceMatcher(None, _normalize(a), _normalize(b)).ratio()
 
 
@@ -61,10 +62,7 @@ def _find_best_match(job_name: str) -> tuple[str, str] | None:
 
 
 def _build_hierarchy(code: str) -> list[tuple[str, str]]:
-    """
-    Возвращает путь от корня до указанного кода.
-    12.3.4.2 -> [(12, ...), (12.3, ...), (12.3.4, ...), (12.3.4.2, ...)]
-    """
+    """Return the catalog path from root to ``code``."""
     catalog = _load_catalog()
     code_to_name = dict(catalog)
 
@@ -75,7 +73,7 @@ def _build_hierarchy(code: str) -> list[tuple[str, str]]:
         prefix = ".".join(parts[:i])
         name = code_to_name.get(prefix)
         if name is None:
-            # промежуточного кода нет в каталоге — пропускаем
+            # Catalogs may omit intermediate hierarchy nodes.
             continue
         path.append((prefix, name))
 
@@ -83,11 +81,7 @@ def _build_hierarchy(code: str) -> list[tuple[str, str]]:
 
 
 def get_job_hierarchy(job_name: str) -> list[tuple[str, str]]:
-    """
-    Возвращает иерархию работы по её названию.
-    [('12', 'Выполнение СМР'), ('12.3', 'Устройство подземной части'),
-     ('12.3.4', 'Устройство фундамента'), ('12.3.4.2', 'Устройство песчаной подготовки')]
-    """
+    """Return the catalog hierarchy leading to the closest matching work name."""
     match = _find_best_match(job_name)
     if match is None:
         return []

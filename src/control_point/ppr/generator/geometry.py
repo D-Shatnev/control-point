@@ -1,43 +1,27 @@
-"""
-Расчёт базовой геометрии объекта.
+"""Calculate deterministic site geometry used to scale normative PPR quantities."""
 
-ПРОФИЛЬ ОБЪЕКТА:
-    Минимальный набор параметров, который оператор вводит вручную:
-        - site_length_m, site_width_m       — размеры участка;
-        - building_length_m, building_width_m — размеры здания;
-        - floors                              — этажность;
-        - pit_depth_m                         — глубина котлована (опционально).
-
-    Остальные параметры (толщины, коэффициенты) — со значениями по умолчанию.
-    Оператор может их переопределить.
-
-ЧТО СЧИТАЕТСЯ:
-    Только базовая геометрия: площади, объёмы, периметры.
-    Специфичные параметры (шаг свай, шаг колонн, диаметры) — не считаются.
-"""
-
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ObjectProfile(BaseModel):
-    """Параметры объекта для расчёта геометрии."""
+    """Site and building dimensions used to derive normative scaling metrics."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # --- Участок ---
+    # Site
     site_length_m: float = Field(gt=0, description="Длина участка, м", default=100)
     site_width_m: float = Field(gt=0, description="Ширина участка, м", default=80)
 
-    # --- Здание (пятно застройки) ---
+    # Building footprint
     building_length_m: float = Field(gt=0, description="Длина здания, м", default=60)
     building_width_m: float = Field(gt=0, description="Ширина здания, м", default=40)
     floors: int = Field(ge=1, description="Этажность", default=1)
 
-    # --- Опциональные (с дефолтами) ---
+    # Optional profile values with defaults
     floor_height_m: float = Field(default=3.0, gt=0, description="Высота этажа, м")
     pit_depth_m: float = Field(default=0.0, ge=0, description="Глубина котлована, м")
 
-    # --- Толщины конструкций (дефолты) ---
+    # Default structural thicknesses
     wall_thickness_m: float = Field(default=0.51, gt=0)
     slab_thickness_m: float = Field(default=0.2, gt=0)
     foundation_slab_thickness_m: float = Field(default=0.4, gt=0)
@@ -45,114 +29,114 @@ class ObjectProfile(BaseModel):
     gravel_base_thickness_m: float = Field(default=0.2, gt=0)
     sand_base_thickness_m: float = Field(default=0.15, gt=0)
 
-    # --- Коэффициенты ---
+    # Scaling coefficients
     pit_slope_coef: float = Field(default=1.15, ge=1.0)
     roof_slope_coef: float = Field(default=1.05, ge=1.0)
 
 
 def site_area(p: ObjectProfile) -> float:
-    """Площадь участка, м²."""
+    """Return site area in square metres."""
     return p.site_length_m * p.site_width_m
 
 
 def site_perimeter(p: ObjectProfile) -> float:
-    """Периметр участка, м."""
+    """Return site perimeter in metres."""
     return 2 * (p.site_length_m + p.site_width_m)
 
 
 def building_footprint_area(p: ObjectProfile) -> float:
-    """Площадь пятна застройки, м²."""
+    """Return building footprint area in square metres."""
     return p.building_length_m * p.building_width_m
 
 
 def building_perimeter(p: ObjectProfile) -> float:
-    """Периметр здания, м."""
+    """Return building perimeter in metres."""
     return 2 * (p.building_length_m + p.building_width_m)
 
 
 def building_total_area(p: ObjectProfile) -> float:
-    """Суммарная площадь этажей, м²."""
+    """Return total floor area in square metres."""
     return building_footprint_area(p) * p.floors
 
 
 def building_height(p: ObjectProfile) -> float:
-    """Высота здания, м."""
+    """Return building height in metres."""
     return p.floors * p.floor_height_m
 
 
 def pit_area(p: ObjectProfile) -> float:
-    """Площадь дна котлована, м² (с запасом 5% на крепление)."""
+    """Return pit floor area with the existing five-percent support allowance."""
     return building_footprint_area(p) * 1.05
 
 
 def pit_volume(p: ObjectProfile) -> float:
-    """Объём котлована, м³."""
+    """Return excavation pit volume in cubic metres."""
     return pit_area(p) * p.pit_depth_m * p.pit_slope_coef
 
 
 def excavation_volume(p: ObjectProfile) -> float:
-    """Объём разработки грунта, м³."""
+    """Return earthworks excavation volume in cubic metres."""
     return pit_volume(p)
 
 
 def backfill_volume(p: ObjectProfile) -> float:
-    """Объём обратной засыпки, м³."""
+    """Return backfill volume in cubic metres."""
     underground = building_footprint_area(p) * p.pit_depth_m
     return max(0.0, pit_volume(p) - underground)
 
 
 def grading_area(p: ObjectProfile) -> float:
-    """Площадь планировки, м²."""
+    """Return grading area in square metres."""
     return pit_area(p)
 
 
 def compaction_volume(p: ObjectProfile) -> float:
-    """Объём уплотнения, м³."""
+    """Return compaction volume in cubic metres."""
     return backfill_volume(p) + pit_area(p) * 0.3
 
 
 def foundation_slab_volume(p: ObjectProfile) -> float:
-    """Объём фундаментной плиты, м³."""
+    """Return foundation slab volume in cubic metres."""
     return building_footprint_area(p) * p.foundation_slab_thickness_m
 
 
 def concrete_prep_volume(p: ObjectProfile) -> float:
-    """Объём бетонной подготовки, м³."""
+    """Return concrete preparation volume in cubic metres."""
     return building_footprint_area(p) * p.prep_thickness_m
 
 
 def gravel_base_volume(p: ObjectProfile) -> float:
-    """Объём щебёночного основания, м³."""
+    """Return gravel base volume in cubic metres."""
     return building_footprint_area(p) * p.gravel_base_thickness_m
 
 
 def sand_base_volume(p: ObjectProfile) -> float:
-    """Объём песчаного основания, м³."""
+    """Return sand base volume in cubic metres."""
     return building_footprint_area(p) * p.sand_base_thickness_m
 
 
 def floor_slab_volume(p: ObjectProfile) -> float:
-    """Объём монолитных перекрытий, м³."""
+    """Return total floor-slab volume in cubic metres."""
     return building_footprint_area(p) * p.slab_thickness_m * p.floors
 
 
 def wall_area(p: ObjectProfile) -> float:
-    """Площадь стен по фасаду, м²."""
+    """Return facade wall area in square metres."""
     return building_perimeter(p) * p.floor_height_m * p.floors
 
 
 def masonry_volume(p: ObjectProfile) -> float:
-    """Объём кладки, м³."""
+    """Return masonry volume in cubic metres."""
     return wall_area(p) * p.wall_thickness_m
 
 
 def roof_area(p: ObjectProfile) -> float:
-    """Площадь кровли, м²."""
+    """Return roof area in square metres."""
     return building_footprint_area(p) * p.roof_slope_coef
 
 
 def compute_all(p: ObjectProfile) -> dict[str, float]:
-    """Считает все метрики и возвращает словарь."""
+    """Return all geometry metrics available for normative scaling."""
     return {
         "site_area": site_area(p),
         "site_perimeter": site_perimeter(p),

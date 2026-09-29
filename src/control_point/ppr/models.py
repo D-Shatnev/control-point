@@ -4,9 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, computed_field, field_serializer, field_validator
 
-# ============================================================
-# Единицы измерения
-# ============================================================
+# Units of measure
 
 class UnitCategory(Enum):
     LENGTH = "length"
@@ -85,9 +83,7 @@ class Units:
         return Units.UNKNOWN
 
 
-# ============================================================
-# Enum'ы
-# ============================================================
+# Enumerations
 
 class PPRType(StrEnum):
     FULL = "full"
@@ -113,9 +109,7 @@ class ObjectType(StrEnum):
     ROADS = "Дороги"
 
 
-# ============================================================
-# Базовые миксины
-# ============================================================
+# Shared mixins
 
 class Temporal(BaseModel):
     """Mixin for domain entities that may have a start and stop timestamp."""
@@ -150,9 +144,7 @@ class UnitMixin(BaseModel):
         return Units.UNKNOWN
 
 
-# ============================================================
-# Модели
-# ============================================================
+# Domain models
 
 class Allocation(UnitMixin, Temporal):
     """A resource allocation assigned to one construction task."""
@@ -164,7 +156,7 @@ class Allocation(UnitMixin, Temporal):
 
 
 class Task(UnitMixin, Temporal):
-    """Операция внутри вида работ."""
+    """An operation within a construction work type."""
     name: str
     unit: UnitField
     volume: float | None = None
@@ -174,14 +166,14 @@ class Task(UnitMixin, Temporal):
 
 
 class Job(Temporal):
-    """Вид работ."""
+    """A construction work type composed of tasks."""
     name: str
     matched_catalog_code: str | None = None
     tasks: list[Task] = Field(default_factory=list)
 
 
 class PPR(Temporal):
-    """Проект производства работ."""
+    """A work execution plan composed of construction jobs."""
     name: str
     document_type: PPRType = PPRType.UNKNOWN
     jobs: list[Job] = Field(default_factory=list)

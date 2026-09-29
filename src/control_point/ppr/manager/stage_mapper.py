@@ -1,4 +1,4 @@
-"""Маппинг PPR-домена (Job/Task/Allocation) в данные для записи stage."""
+"""Map PPR jobs, tasks, and allocations to persistence-ready stage drafts."""
 
 from __future__ import annotations
 

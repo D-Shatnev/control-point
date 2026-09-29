@@ -1,49 +1,25 @@
-"""
-Схлопывание тасок внутри Job в стадии.
+"""Group normative tasks by construction stage and retain a median-hour prediction.
 
-ПРОБЛЕМА:
-    Job из ФСНБ — это набор тасок, которые могут описывать:
-    - варианты одной операции (ковш 2.5 / 1.6 / 1.25 ...);
-    - разные условия одной операции (грунт / песок);
-    - альтернативы (металлическая / деревянная опалубка);
-    - последовательные этапы (изготовление → армирование → бетонирование);
-    - модификаторы («На каждые 100 м... добавлять к норме...»).
-
-    Нужны только ПОСЛЕДОВАТЕЛЬНЫЕ ЭТАПЫ.
-    Всё остальное надо схлопнуть в одну таску или отбросить.
-
-РЕШЕНИЕ:
-    Ключ стадии = (ГЛАГОЛ, ОБЪЕКТ).
-
-    - ГЛАГОЛ — первое слово из STAGE_VERBS в названии.
-    - ОБЪЕКТ — первое СУЩЕСТВИТЕЛЬНОЕ после глагола (лемматизированное).
-
-    - Одинаковый ключ → одна стадия (варианты, условия, альтернативы).
-    - Разные ключи → разные стадии (последовательные этапы).
-    - Модификаторы → отбрасываются.
-
-    Из каждой стадии выбираем одну таску — случайно.
+Tasks with the same normalized action/object key are alternatives for one
+stage. Modifiers are excluded, while sequential operations remain separate.
 """
 
-import random
 import re
 from collections import defaultdict
 
 from control_point.ppr.generator.morphology import is_noun, lemma
-from control_point.ppr.models import Task
+from control_point.ppr.models import ResourceKind, Task, Units
 
-
-# Слова-маркеры модификаторов.
-# Если таска содержит одно из них — это не стадия, а поправка к норме.
+# A task containing these markers is a normative modifier rather than a stage.
 MODIFIER_MARKERS = {
     "добавлять", "дополнительно", "добавка",
     "поправка", "коэффициент", "надбавка",
 }
 
 
-# Глаголы (и существительные-действия), которые считаются «глаголом стадии».
+# Action nouns and verbs that can identify a construction stage.
 STAGE_VERBS = {
-    # земляные
+    # Earthworks
     "разработка",
     "выемка",
     "рыхление",
@@ -56,7 +32,7 @@ STAGE_VERBS = {
     "корчевание",
     "перемещение",
     "транспортировка",
-    # создание
+    # Installation and construction
     "изготовление",
     "монтаж",
     "установка",
@@ -66,14 +42,14 @@ STAGE_VERBS = {
     "укладка",
     "закладка",
     "настилка",
-    # бетон
+    # Concrete
     "бетонирование",
     "армирование",
     "омоноличивание",
     "заливка",
     "торкретирование",
     "набрызг",
-    # кладка и стены
+    # Masonry and walls
     "кладка",
     "облицовка",
     "расшивка",
@@ -84,17 +60,17 @@ STAGE_VERBS = {
     "оклейка",
     "грунтовка",
     "побелка",
-    # фундаменты и сваи
+    # Foundations and piles
     "забивка",
     "погружение",
     "извлечение",
     "бурение",
-    # кровля и гидроизоляция
+    # Roofing and waterproofing
     "наплавление",
     "обмазка",
     "инъектирование",
     "герметизация",
-    # инженерные
+    # Utilities
     "прокладка",
     "подключение",
     "испытание",
@@ -103,7 +79,7 @@ STAGE_VERBS = {
     "опрессовка",
     "наладка",
     "регулировка",
-    # разрушение
+    # Demolition
     "демонтаж",
     "разборка",
     "снятие",
@@ -111,7 +87,7 @@ STAGE_VERBS = {
     "разрушение",
     "расчистка",
     "вырубка",
-    # изменение
+    # Alteration
     "ремонт",
     "реконструкция",
     "усиление",
@@ -119,7 +95,7 @@ STAGE_VERBS = {
     "восстановление",
     "переустройство",
     "модернизация",
-    # вспомогательные
+    # Supporting operations
     "подготовка",
     "уход",
     "защита",
@@ -130,13 +106,7 @@ STAGE_VERBS = {
 }
 
 def _clean(name: str) -> str:
-    """
-    Чистим название:
-        - убираем хвост после `:`;
-        - числа;
-        - единицы измерения;
-        - знаки препинания.
-    """
+    """Normalize a task name by removing its suffix, numbers, units, and punctuation."""
     name = name.lower()
     name = re.sub(r":.*$", "", name)
     name = re.sub(r"\d+[.,]?\d*", "", name)
@@ -147,34 +117,22 @@ def _clean(name: str) -> str:
 
 
 def _is_modifier(name: str) -> bool:
-    """
-    Это модификатор, а не стадия.
-
-    Признаки:
-        - содержит «к норме»;
-        - содержит слово из MODIFIER_MARKERS.
-    """
+    """Return whether a task describes a normative modifier rather than a stage."""
     low = name.lower()
     if "к норме" in low:
         return True
-    words = set(re.findall(r"[а-яё]+", low))
+    words = set(re.findall(r"[\u0430-\u044f\u0451]+", low))
     return bool(words & MODIFIER_MARKERS)
 
 
 def _stage_key(task: Task) -> tuple[str, str] | None:
-    """
-    Ключ стадии для таски: (глагол, объект).
-
-    Возвращает:
-        - (глагол, объект) — если это стадия;
-        - None — если модификатор или не удалось извлечь.
-    """
+    """Return an action/object key unless the task is a modifier or cannot be classified."""
     if _is_modifier(task.name):
         return None
 
     words = _clean(task.name).split()
 
-    # --- глагол ---
+    # First configured action.
     verb_lemma = None
     verb_pos = -1
     for i, w in enumerate(words):
@@ -187,7 +145,7 @@ def _stage_key(task: Task) -> tuple[str, str] | None:
     if verb_lemma is None:
         return None
 
-    # --- объект: первое существительное после глагола ---
+    # First noun following the action.
     for w in words[verb_pos + 1 :]:
         if is_noun(w):
             obj_lemma = lemma(w)
@@ -198,12 +156,7 @@ def _stage_key(task: Task) -> tuple[str, str] | None:
 
 
 def classify_tasks(tasks: list[Task]) -> dict[tuple[str, str], list[Task]]:
-    """
-    Группирует таски в стадии по ключу (глагол, объект).
-
-    Возвращает {(глагол, объект): [tasks]}.
-    Модификаторы и таски без ключа не попадают в результат.
-    """
+    """Group classified tasks by action/object key, excluding modifiers and unknown tasks."""
     stages: dict[tuple[str, str], list[Task]] = defaultdict(list)
     for task in tasks:
         key = _stage_key(task)
@@ -213,27 +166,34 @@ def classify_tasks(tasks: list[Task]) -> dict[tuple[str, str], list[Task]]:
     return dict(stages)
 
 
-def collapse_tasks(
-    tasks: list[Task],
-    seed: int | None = None,
-) -> list[Task]:
-    """
-    Схлопывает таски в одну на стадию.
+def _predicted_machine_hours(task: Task) -> float | None:
+    """Return a task's predicted machine hours when its resource units make them comparable."""
+    machine_hours = 0.0
+    has_machine_hours = False
+    for allocation in task.allocations:
+        if allocation.resource_kind != ResourceKind.MACHINERY or allocation.unit != Units.MACH_HOUR:
+            continue
+        value = allocation.quantity if allocation.quantity is not None else allocation.standard
+        if value is not None:
+            machine_hours += value
+            has_machine_hours = True
+    return machine_hours if has_machine_hours else None
 
-    Из каждой стадии выбирает ОДНУ таску случайно.
-    Модификаторы отбрасываются.
 
-    Параметры:
-        tasks (list[Task]) — список тасок Job;
-        seed (int) — seed для воспроизводимости (опционально).
+def _median_candidate(candidates: list[Task]) -> Task:
+    """Select the lower median by predicted machine hours, retaining input order for unknown ties."""
+    known_hours = [
+        (hours, index, task)
+        for index, task in enumerate(candidates)
+        if (hours := _predicted_machine_hours(task)) is not None
+    ]
+    if not known_hours:
+        return candidates[(len(candidates) - 1) // 2]
+    known_hours.sort(key=lambda item: (item[0], item[1]))
+    return known_hours[(len(known_hours) - 1) // 2][2]
 
-    Возвращает список выбранных тасок (по одной на стадию).
-    """
+
+def collapse_tasks(tasks: list[Task]) -> list[Task]:
+    """Keep one deterministic median-hour prediction per stage and discard modifiers."""
     stages = classify_tasks(tasks)
-    rng = random.Random(seed)
-
-    chosen: list[Task] = []
-    for group in stages.values():
-        chosen.append(rng.choice(group))
-
-    return chosen
+    return [_median_candidate(candidates) for candidates in stages.values()]
