@@ -1,202 +1,250 @@
+"""Retrieval of construction-norm jobs from a Qdrant index."""
+
+from __future__ import annotations
+
+import logging
 import re
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol
+
+import pymorphy3
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
-from qdrant_client.models import Filter, FieldCondition, MatchAny
-from sentence_transformers import SentenceTransformer, CrossEncoder
-import pymorphy3
+from qdrant_client.models import FieldCondition, Filter, MatchAny
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
-from control_point.ppr.models import Job, Task, Allocation, Units, ResourceKind
-from control_point.constants import (
-    EMBED_MODEL,
-    RERANK_MODEL,
-    JOBS_COLLECTION,
-    QDRANT_HOST,
-    QDRANT_PORT,
-)
+from control_point.ppr.models import Allocation, Job, ResourceKind, Task, Units
+from control_point.rag.config import RagSettings, get_rag_settings
+from control_point.rag.errors import RagConnectionError, RagPayloadError
 
-QDRANT_TIMEOUT = 60
-TOP_K_LEAVES = 20
-TOP_K_HEADERS = 10
-MIN_LEAF_SCORE = 0.85
-MIN_WORD_LEN = 4
-RERANK_THRESHOLD = 0.965
-FILTER_BONUS = 0.02
-DEBUG = False
-HIGH_CONFIDENCE_SCORE = 0.95
+LOGGER = logging.getLogger(__name__)
+
+
+class SearchHit(Protocol):
+    """Minimal Qdrant search result consumed by the ranking algorithm."""
+
+    id: int | str
+    score: float
+    payload: dict[str, Any]
+
+
+class QueryResult(Protocol):
+    """Minimal result shape returned by Qdrant query_points."""
+
+    points: Sequence[SearchHit]
+
+
+class QdrantGateway(Protocol):
+    """Qdrant operations required by the runtime searcher."""
+
+    def collection_exists(self, collection_name: str) -> bool:
+        """Return whether a named collection exists."""
+
+    def query_points(self, **kwargs: object) -> QueryResult:
+        """Query vector points from an existing collection."""
+
+
+class EmbeddingModel(Protocol):
+    """Embedding contract used by retrieval without binding tests to a model package."""
+
+    def encode(self, text: str, *, normalize_embeddings: bool) -> Any:
+        """Return an embedding compatible with Qdrant query vectors."""
+
+
+class Reranker(Protocol):
+    """Cross-encoder contract used only for low-confidence vector results."""
+
+    def predict(self, pairs: list[tuple[str, str]]) -> Sequence[float]:
+        """Return one relevance score for each query-candidate pair."""
+
+
+class Morphology(Protocol):
+    """Minimal morphology contract used by the token guard."""
+
+    def parse(self, word: str) -> Sequence[Any]:
+        """Return parse candidates whose first value exposes normal_form."""
 
 
 class Searcher:
-    def __init__(self):
-        self.client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, timeout=QDRANT_TIMEOUT)
+    """Find the best normative job using the preserved hybrid ranking algorithm."""
+
+    # Dependency injection is intentionally explicit to keep ranking tests offline.
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(
+        self,
+        settings: RagSettings | None = None,
+        client: QdrantGateway | None = None,
+        embedder: EmbeddingModel | None = None,
+        morphology: Morphology | None = None,
+        reranker_factory: Callable[[], Reranker] | None = None,
+        debug: bool = False,
+    ) -> None:
+        """Create search dependencies lazily-injectable for deterministic tests."""
+        self.settings = settings or get_rag_settings()
+        self.client = client or QdrantClient(
+            host=self.settings.qdrant_host,
+            port=self.settings.qdrant_port,
+            timeout=self.settings.qdrant_timeout,
+        )
         self._check_connection()
-        self.embedder = SentenceTransformer(EMBED_MODEL)
-        self.morph = pymorphy3.MorphAnalyzer()
-        self._reranker = None
+        self.embedder = embedder or SentenceTransformer(self.settings.embedding_model)
+        self.morphology = morphology or pymorphy3.MorphAnalyzer()
+        self._reranker_factory = reranker_factory or self._build_reranker
+        self._reranker: Reranker | None = None
+        self.debug = debug
 
-    def _check_connection(self):
+    def _check_connection(self) -> None:
+        """Ensure both collections required by header-aware search exist."""
         try:
-            if not self.client.collection_exists(JOBS_COLLECTION):
-                raise RuntimeError(f"Коллекция {JOBS_COLLECTION!r} не найдена в Qdrant")
-        except ResponseHandlingException as e:
-            raise ConnectionError(
-                f"Qdrant недоступен по адресу {QDRANT_HOST}:{QDRANT_PORT}"
-            ) from e
+            missing = [
+                collection
+                for collection in (self.settings.jobs_collection, self.settings.headers_collection)
+                if not self.client.collection_exists(collection)
+            ]
+        except ResponseHandlingException as error:
+            raise RagConnectionError(
+                f"Qdrant is unavailable at {self.settings.qdrant_host}:{self.settings.qdrant_port}"
+            ) from error
+        if missing:
+            raise RagConnectionError(f"Required Qdrant collections are missing: {', '.join(missing)}")
 
-    def _get_reranker(self) -> CrossEncoder:
+    def _build_reranker(self) -> CrossEncoder:
+        """Build the existing CPU reranker only when low-confidence search needs it."""
+        return CrossEncoder(self.settings.rerank_model, max_length=512, device="cpu")
+
+    def _get_reranker(self) -> Reranker:
+        """Memoize the lazy reranker without loading it for high-confidence queries."""
         if self._reranker is None:
-            self._reranker = CrossEncoder(RERANK_MODEL, max_length=512, device="cpu")
+            self._reranker = self._reranker_factory()
         return self._reranker
 
-    def _normalize(self, text: str) -> str:
+    @staticmethod
+    def _normalize(text: str) -> str:
+        """Normalize catalog labels exactly as the current index builder does."""
         text = re.sub(r"\[[^\]]+\]", "", text)
-        text = text.lower()
-        text = re.sub(r"\s+", " ", text).strip()
-        return text
+        return re.sub(r"\s+", " ", text.lower()).strip()
 
     def _lemma(self, word: str) -> str:
-        return self.morph.parse(word)[0].normal_form
+        """Return the first normal form used by the existing token guard."""
+        return self.morphology.parse(word)[0].normal_form
 
     def _tokens(self, text: str) -> set[str]:
-        words = re.findall(r"[а-яёa-z]+", text.lower())
-        return {self._lemma(w) for w in words if len(w) >= MIN_WORD_LEN}
+        """Extract normalized Russian or Latin tokens meeting the configured length."""
+        words = re.findall(r"[\u0430-\u044f\u0451a-z]+", text.lower())
+        return {self._lemma(word) for word in words if len(word) >= self.settings.min_word_length}
 
     def _has_common_tokens(self, query: str, candidate: str) -> bool:
+        """Apply the existing lexical guard after non-high-confidence retrieval."""
         return bool(self._tokens(query) & self._tokens(candidate))
 
-    def _payload_to_job(self, payload: dict) -> Job:
-        tasks = []
-        for t in payload.get("tasks", []):
-            allocations = [
-                Allocation(
-                    resource_name=a["resource_name"],
-                    resource_kind=ResourceKind(a["resource_kind"]),
-                    quantity=a.get("quantity"),
-                    standard=a.get("standard"),
-                    unit=Units.get_unit_by_label(a.get("unit", "?")),
+    @staticmethod
+    def _payload_to_job(payload: dict[str, Any]) -> Job:
+        """Convert a validated indexed payload into the existing PPR job contract."""
+        try:
+            tasks = [
+                Task(
+                    name=task_payload["name"],
+                    unit=Units.get_unit_by_label(task_payload.get("unit", "?")),
+                    volume=task_payload.get("volume"),
+                    measure_multiplier=task_payload.get("measure_multiplier"),
+                    sequence_order=task_payload.get("sequence_order"),
+                    allocations=[
+                        Allocation(
+                            resource_name=allocation_payload["resource_name"],
+                            resource_kind=ResourceKind(allocation_payload["resource_kind"]),
+                            quantity=allocation_payload.get("quantity"),
+                            standard=allocation_payload.get("standard"),
+                            unit=Units.get_unit_by_label(allocation_payload.get("unit", "?")),
+                        )
+                        for allocation_payload in task_payload.get("allocations", [])
+                    ],
                 )
-                for a in t.get("allocations", [])
+                for task_payload in payload.get("tasks", [])
             ]
-            tasks.append(Task(
-                name=t["name"],
-                unit=Units.get_unit_by_label(t.get("unit", "?")),
-                volume=t.get("volume"),
-                measure_multiplier=t.get("measure_multiplier"),
-                sequence_order=t.get("sequence_order"),
-                allocations=allocations,
-            ))
-        return Job(
-            name=payload["name"],
-            matched_catalog_code=payload.get("code"),
-            tasks=tasks,
-        )
+            return Job(
+                name=payload["name"],
+                matched_catalog_code=payload.get("code"),
+                tasks=tasks,
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise RagPayloadError("Indexed job payload does not match the PPR contract") from error
 
-    def _find_header_ids(self, header_name: str) -> list[int]:
-        vec = self.embedder.encode(self._normalize(header_name), normalize_embeddings=True).tolist()
+    def _embed(self, text: str) -> list[float]:
+        """Embed one normalized query using the unchanged normalized-vector setting."""
+        return self.embedder.encode(self._normalize(text), normalize_embeddings=True).tolist()
+
+    def _find_header_ids(self, header_name: str) -> list[int | str]:
+        """Retrieve semantically matching headers from the configured headers collection."""
         hits = self.client.query_points(
-            collection_name="job_headers",
-            query=vec,
-            limit=TOP_K_HEADERS,
+            collection_name=self.settings.headers_collection,
+            query=self._embed(header_name),
+            limit=self.settings.top_k_headers,
         ).points
-
-        if DEBUG:
-            print(f"--- HEADERS <{header_name}> ---")
-            for h in hits:
-                print(f"  {h.score:.3f}  [{h.id}]  {h.payload.get('name', '')[:80]}")
-
-        return [h.id for h in hits]
+        self._debug("headers", header_name, hits)
+        return [hit.id for hit in hits]
 
     def find_job(self, catalog_path: list[tuple[str, str]]) -> Job | None:
+        """Return the best normative job with the unchanged retrieval and ranking rules."""
         if not catalog_path:
             return None
 
         leaf_name = catalog_path[-1][1]
         header_name = catalog_path[-2][1] if len(catalog_path) >= 2 else None
+        vector = self._embed(leaf_name)
 
-        vec = self.embedder.encode(self._normalize(leaf_name), normalize_embeddings=True).tolist()
-
-        # --- Шаг 1-3: поиск с фильтром ---
-        filtered_ids: set[int] = set()
+        filtered_ids: set[int | str] = set()
         if header_name:
             header_ids = self._find_header_ids(header_name)
-            qfilter = Filter(
-                must=[FieldCondition(key="ancestor_ids", match=MatchAny(any=header_ids))]
-            )
             filtered_hits = self.client.query_points(
-                collection_name=JOBS_COLLECTION,
-                query=vec,
-                query_filter=qfilter,
-                limit=TOP_K_LEAVES,
+                collection_name=self.settings.jobs_collection,
+                query=vector,
+                query_filter=Filter(
+                    must=[FieldCondition(key="ancestor_ids", match=MatchAny(any=header_ids))]
+                ),
+                limit=self.settings.top_k_leaves,
             ).points
-            filtered_ids = {h.id for h in filtered_hits}
+            filtered_ids = {hit.id for hit in filtered_hits}
 
-        # --- Шаг 4: общий поиск ---
         all_hits = self.client.query_points(
-            collection_name=JOBS_COLLECTION,
-            query=vec,
-            limit=TOP_K_LEAVES,
+            collection_name=self.settings.jobs_collection,
+            query=vector,
+            limit=self.settings.top_k_leaves,
         ).points
-
         if not all_hits:
             return None
 
-        top_vec_score = all_hits[0].score
-
-        # --- Шаг 5-6: реранкер ---
-        if top_vec_score < RERANK_THRESHOLD:
-            reranker = self._get_reranker()
-            pairs = [(leaf_name, h.payload.get("name", "")) for h in all_hits]
-            rerank_scores = reranker.predict(pairs)
-
-            scored = []
-            for hit, rscore in zip(all_hits, rerank_scores):
-                final = hit.score * float(rscore)
-                scored.append((final, hit, rscore))
+        top_vector_score = all_hits[0].score
+        if top_vector_score < self.settings.rerank_threshold:
+            rerank_scores = self._get_reranker().predict(
+                [(leaf_name, hit.payload.get("name", "")) for hit in all_hits]
+            )
+            scored = [
+                (hit.score * float(rerank_score), hit, rerank_score)
+                for hit, rerank_score in zip(all_hits, rerank_scores, strict=False)
+            ]
         else:
-            scored = [(h.score, h, None) for h in all_hits]
+            scored = [(hit.score, hit, None) for hit in all_hits]
 
-        # --- Шаг 7: бонус ---
         scored = [
-            (final + (FILTER_BONUS if h.id in filtered_ids else 0.0), h, rscore)
-            for final, h, rscore in scored
+            (
+                score + (self.settings.filter_bonus if hit.id in filtered_ids else 0.0),
+                hit,
+                rerank_score,
+            )
+            for score, hit, rerank_score in scored
         ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        self._debug("candidates", leaf_name, scored)
 
-        scored.sort(key=lambda x: x[0], reverse=True)
-
-        if DEBUG:
-            print(f"=== QUERY: {leaf_name!r} ===")
-            print(f"--- CANDIDATES (top_vec={top_vec_score:.3f}, rerank={'on' if top_vec_score < RERANK_THRESHOLD else 'off'}) ---")
-            for i, (final, h, rscore) in enumerate(scored, 1):
-                in_filter = "+" if h.id in filtered_ids else " "
-                rs = f"{rscore:.3f}" if rscore is not None else "  —  "
-                marker = " ←" if i == 1 else ""
-                print(f"  {in_filter} final={final:.3f}  vec={h.score:.3f}  rerank={rs}  {h.payload.get('name', '')[:90]}{marker}")
-
-        # --- Отбор лучшего ---
-        for final, best, _ in scored:
-            if best.score < MIN_LEAF_SCORE:
-                if DEBUG:
-                    print(f"--- ОТКАЗ: лучший лист ниже порога вектора ({best.score:.3f} < {MIN_LEAF_SCORE}) ---")
+        for _, hit, _ in scored:
+            if hit.score < self.settings.min_leaf_score:
                 return None
-
-            best_name = best.payload.get("name", "")
-
-            # Если векторный скор уверенно высокий — пропускаем проверку общих слов
-            if best.score >= HIGH_CONFIDENCE_SCORE:
-                if DEBUG:
-                    print(f"--- ВЫБРАН (без проверки общих слов, vec={best.score:.3f} ≥ {HIGH_CONFIDENCE_SCORE}): [{best.id}] final={final:.3f}  {best_name} ---")
-                return self._payload_to_job(best.payload)
-
-            # Иначе — проверяем общие слова
-            if not self._has_common_tokens(leaf_name, best_name):
-                if DEBUG:
-                    print(f"--- ПРОПУСК: нет общих слов с {best_name!r} (vec={best.score:.3f}) ---")
-                continue
-
-            if DEBUG:
-                print(f"--- ВЫБРАН: [{best.id}] final={final:.3f}  {best_name} ---")
-
-            return self._payload_to_job(best.payload)
-
-        if DEBUG:
-            print(f"--- ОТКАЗ: ни один кандидат не прошёл проверку ---")
+            candidate_name = hit.payload.get("name", "")
+            if hit.score >= self.settings.high_confidence_score or self._has_common_tokens(leaf_name, candidate_name):
+                return self._payload_to_job(hit.payload)
         return None
+
+    def _debug(self, event: str, query: str, values: Sequence[Any]) -> None:
+        """Emit opt-in ranking diagnostics without changing search behavior."""
+        if self.debug:
+            LOGGER.debug("RAG %s for %r: %s", event, query, values)
