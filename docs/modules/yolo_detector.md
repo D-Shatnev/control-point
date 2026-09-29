@@ -12,7 +12,7 @@ from control_point.detector import YOLODetector
 
 ```python
 detector = YOLODetector(
-    model_path="data/models/best.pt",
+    model_path="data/models/yolo/best.pt",
     device="cuda:0",
     conf_threshold=0.25,
 )
@@ -99,13 +99,13 @@ cv2.imwrite("data/debug/Screenshot_18_detections.png", image)
 
 ## Настройка запуска
 
-По умолчанию детектор читает `imgsz`, `iou` и `max_det` из `args.yaml`, расположенного рядом с checkpoint-ом. Для `data/models/best.pt` будет использован `data/models/args.yaml`: в нём зафиксированы настройки обучения `imgsz: 1280`, `iou: 0.7`, `max_det: 300`. Если файла нет, используются безопасные значения `640`, `0.7` и `300` соответственно.
+По умолчанию детектор читает `imgsz`, `iou` и `max_det` из `args.yaml`, расположенного рядом с checkpoint-ом. Для `data/models/yolo/best.pt` будет использован `data/models/yolo/args.yaml`: в нём зафиксированы настройки обучения `imgsz: 1280`, `iou: 0.7`, `max_det: 300`. Если файла нет, используются безопасные значения `640`, `0.7` и `300` соответственно.
 
 Явные аргументы конструктора имеют приоритет над содержимым `args.yaml`. Задайте `training_args_path`, если метаданные модели хранятся в другом месте. Допустимый диапазон `conf_threshold` и `iou_threshold` — от `0.0` до `1.0`.
 
 ```python
 strict_detector = YOLODetector(
-    model_path="data/models/best.pt",
+    model_path="data/models/yolo/best.pt",
     device="cuda:0",
     conf_threshold=0.7,
     imgsz=1280,
