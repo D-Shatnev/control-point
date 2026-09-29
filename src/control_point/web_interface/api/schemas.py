@@ -63,6 +63,7 @@ class ProjectCreate(BaseModel):
     address: str
     working_hours: WorkingHoursSchema
     timezone: str = "Europe/Moscow"
+    profile: ObjectProfile | None = None
 
     @field_validator("timezone")
     @classmethod

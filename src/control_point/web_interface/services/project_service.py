@@ -52,7 +52,7 @@ class ProjectService:
             address=payload.address.strip(),
             working_hours=payload.working_hours,
             timezone=payload.timezone,
-            context_json=ObjectProfile().model_dump_json(),
+            context_json=payload.profile.model_dump_json() if payload.profile else ObjectProfile().model_dump_json(),
         )
 
     @staticmethod
