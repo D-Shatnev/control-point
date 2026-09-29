@@ -5,11 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LCT — Стройки</title>
     <link rel="stylesheet" href="/static/css/style.css">
+    <script>
+    (function () {
+        var t = localStorage.getItem("lct-theme");
+        if (!t) {
+            t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+    })();
+</script>
 </head>
 <body>
     <header class="header">
         <div class="container">
             <h1>LCT — Система контроля строек</h1>
+            <button id="btn-theme" class="btn-theme" title="Сменить тему">☀</button>
         </div>
     </header>
 
@@ -24,13 +34,11 @@
         </div>
     </main>
 
-    <!-- Модалка создания -->
     <div id="modal-create" class="modal hidden">
         <div class="modal-content modal-wide">
             <h3>Создание стройки</h3>
 
             <form id="form-create">
-                <!-- Шаг 1: Основное -->
                 <fieldset class="form-section">
                     <legend>01 · Основное</legend>
 
@@ -39,93 +47,125 @@
                         <input type="text" id="create-name" required placeholder="ЖК «Северный», корпус 3">
                     </label>
 
-                    <div class="form-row">
-                        <label>
-                            Адрес
-                            <input type="text" id="create-address" placeholder="г. Москва, ул. Ленина, 5">
-                        </label>
-                        <label>
-                            Тип объекта
-                            <select id="create-object-type">
-                                <option value="">— не указан —</option>
-                                <option value="Жильё">Жильё</option>
-                                <option value="Образование">Образование</option>
-                                <option value="Здравоохранение">Здравоохранение</option>
-                                <option value="Спорт">Спорт</option>
-                                <option value="Культура">Культура</option>
-                                <option value="Административные здания">Административные здания</option>
-                                <option value="ДОУ">ДОУ</option>
-                                <option value="Офисно-деловой центр">Офисно-деловой центр</option>
-                                <option value="Дороги">Дороги</option>
-                            </select>
-                        </label>
-                    </div>
-
                     <label>
-                        Описание
-                        <textarea id="create-description" rows="2" placeholder="Краткое описание объекта"></textarea>
+                        Адрес <span class="required">*</span>
+                        <input type="text" id="create-address" required placeholder="г. Москва, ул. Ленина, 5">
                     </label>
                 </fieldset>
 
-                <!-- Шаг 2: Источник плана -->
                 <fieldset class="form-section">
-                    <legend>02 · Источник плана работ</legend>
+                    <legend>02 · Режим работы</legend>
 
                     <div class="radio-group">
                         <label class="radio-card">
-                            <input type="radio" name="source" value="ppr" checked>
+                            <input type="radio" name="workmode" value="round" checked>
                             <div class="radio-card-body">
-                                <div class="radio-card-title">ППР (PDF)</div>
-                                <div class="radio-card-desc">Загрузить готовый проект производства работ</div>
-                                <input type="file" id="create-ppr" accept=".pdf" hidden>
-                                <div class="file-picker" data-target="create-ppr">
-                                    <span class="file-picker-label">Выбрать PDF</span>
-                                    <span class="file-picker-name" id="file-ppr-name">Файл не выбран</span>
-                                </div>
+                                <div class="radio-card-title">Круглосуточно</div>
+                                <div class="radio-card-desc">Работы ведутся 24/7</div>
                             </div>
                         </label>
 
                         <label class="radio-card">
-                            <input type="radio" name="source" value="csv">
+                            <input type="radio" name="workmode" value="custom">
                             <div class="radio-card-body">
-                                <div class="radio-card-title">Календарный план (CSV/XLSX)</div>
-                                <div class="radio-card-desc">Система сгенерирует ППР автоматически</div>
-                                <input type="file" id="create-csv" accept=".csv,.xlsx,.xls" hidden>
-                                <div class="file-picker" data-target="create-csv">
-                                    <span class="file-picker-label">Выбрать CSV/XLSX</span>
-                                    <span class="file-picker-name" id="file-csv-name">Файл не выбран</span>
-                                </div>
-
-                                <!-- Кадры — внутри CSV-карточки -->
-                                <div class="frames-inside" id="frames-inside">
-                                    <div class="frames-inside-label">
-                                        Кадры с площадки <span class="optional">(опционально)</span>
-                                    </div>
-                                    <label class="file-drop file-drop-small">
-                                        <input type="file" id="create-frames" accept="image/*" multiple hidden>
-                                        <div class="file-drop-inner">
-                                            <div class="file-drop-text">Перетащите кадры или нажмите</div>
-                                            <div class="file-drop-hint" id="frames-hint">Файлы не выбраны</div>
-                                        </div>
-                                    </label>
-                                </div>
+                                <div class="radio-card-title">Настроить</div>
+                                <div class="radio-card-desc">Указать интервал смены</div>
                             </div>
                         </label>
                     </div>
+
+                    <div id="work-hours-fields" class="form-row hidden">
+                        <label>
+                            Начало смены <span class="required">*</span>
+                            <input type="text" id="create-start" placeholder="08:00" maxlength="5" pattern="\d{2}:\d{2}">
+                        </label>
+                        <label>
+                            Конец смены <span class="required">*</span>
+                            <input type="text" id="create-end" placeholder="20:00" maxlength="5" pattern="\d{2}:\d{2}">
+                        </label>
+                    </div>
                 </fieldset>
+
+                <details class="form-section" id="profile-accordion">
+                    <summary class="form-section-summary">03 · Профиль объекта (опционально)</summary>
+
+                    <div class="profile-grid">
+                        <fieldset class="profile-group">
+                            <legend>Участок</legend>
+                            <label class="profile-field">
+                                <span>Длина участка, м</span>
+                                <input type="number" step="0.01" data-profile-field="site_length_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Ширина участка, м</span>
+                                <input type="number" step="0.01" data-profile-field="site_width_m">
+                            </label>
+                        </fieldset>
+
+                        <fieldset class="profile-group">
+                            <legend>Здание</legend>
+                            <label class="profile-field">
+                                <span>Длина здания, м</span>
+                                <input type="number" step="0.01" data-profile-field="building_length_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Ширина здания, м</span>
+                                <input type="number" step="0.01" data-profile-field="building_width_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Этажность</span>
+                                <input type="number" step="1" data-profile-field="floors">
+                            </label>
+                            <label class="profile-field">
+                                <span>Высота этажа, м</span>
+                                <input type="number" step="0.01" data-profile-field="floor_height_m">
+                            </label>
+                        </fieldset>
+
+                        <fieldset class="profile-group">
+                            <legend>Котлован</legend>
+                            <label class="profile-field">
+                                <span>Глубина, м</span>
+                                <input type="number" step="0.01" data-profile-field="pit_depth_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Коэф. откосов</span>
+                                <input type="number" step="0.01" data-profile-field="pit_slope_coef">
+                            </label>
+                        </fieldset>
+
+                        <fieldset class="profile-group">
+                            <legend>Конструктив</legend>
+                            <label class="profile-field">
+                                <span>Толщина стен, м</span>
+                                <input type="number" step="0.01" data-profile-field="wall_thickness_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Толщина перекрытия, м</span>
+                                <input type="number" step="0.01" data-profile-field="slab_thickness_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Толщина фундаментной плиты, м</span>
+                                <input type="number" step="0.01" data-profile-field="foundation_slab_thickness_m">
+                            </label>
+                            <label class="profile-field">
+                                <span>Коэф. уклона кровли</span>
+                                <input type="number" step="0.01" data-profile-field="roof_slope_coef">
+                            </label>
+                        </fieldset>
+                    </div>
+                </details>
 
                 <div id="create-status" class="create-status"></div>
 
                 <div class="modal-actions">
                     <button type="button" id="btn-cancel-create" class="btn">Отмена</button>
-                    <button type="submit" id="btn-submit-create" class="btn btn-primary">
-                        Создать и инициализировать
-                    </button>
+                    <button type="submit" id="btn-submit-create" class="btn btn-primary">Создать</button>
                 </div>
             </form>
         </div>
     </div>
-
+    <script src="/static/js/theme.js"></script>
     <script src="/static/js/api.js"></script>
     <script src="/static/js/index.js"></script>
 </body>

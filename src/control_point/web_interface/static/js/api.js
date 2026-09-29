@@ -25,87 +25,53 @@ const API = {
     },
 
     // ============================================
-    // Sites
+    // Projects
     // ============================================
     listSites() {
-        return this.request("GET", "/api/sites/");
+        return this.request("GET", "/api/projects/");
     },
     getSite(id) {
-        return this.request("GET", `/api/sites/${id}`);
+        return this.request("GET", `/api/projects/${id}`);
     },
     createSite(data) {
-        return this.request("POST", "/api/sites/", data);
+        return this.request("POST", "/api/projects/", data);
     },
     updateSite(id, data) {
-        return this.request("PATCH", `/api/sites/${id}`, data);
+        return this.request("PATCH", `/api/projects/${id}`, data);
     },
     deleteSite(id) {
-        return this.request("DELETE", `/api/sites/${id}`);
+        return this.request("DELETE", `/api/projects/${id}`);
     },
 
     // ============================================
     // Профиль объекта
     // ============================================
     getProfile(siteId) {
-        return this.request("GET", `/api/sites/${siteId}/profile`);
+        return this.request("GET", `/api/projects/${siteId}/profile`);
     },
     putProfile(siteId, profile) {
-        return this.request("PUT", `/api/sites/${siteId}/profile`, profile);
-    },
-    patchProfile(siteId, patch) {
-        return this.request("PATCH", `/api/sites/${siteId}/profile`, patch);
-    },
-    analyzeSitePhotos(siteId) {
-        return this.request("POST", `/api/sites/${siteId}/analyze-photos`);
+        return this.request("PUT", `/api/projects/${siteId}/profile`, profile);
     },
 
     // ============================================
-    // PPR
+    // Документ (ППР)
     // ============================================
-    getPPR(siteId) {
-        return this.request("GET", `/api/sites/${siteId}/ppr/`);
+    getDocument(siteId) {
+        return this.request("GET", `/api/projects/${siteId}/document`);
     },
-    updatePPR(siteId, data) {
-        return this.request("PATCH", `/api/sites/${siteId}/ppr/`, data);
+    updateDocument(siteId, payload) {
+        return this.request("PATCH", `/api/projects/${siteId}/document`, payload);
     },
-    uploadPPR(siteId, file) {
-        const fd = new FormData();
-        fd.append("file", file);
-        return this.request("POST", `/api/sites/${siteId}/ppr/upload/ppr`, fd, true);
-    },
-    uploadCalendar(siteId, file) {
-        const fd = new FormData();
-        fd.append("file", file);
-        return this.request("POST", `/api/sites/${siteId}/ppr/upload/calendar`, fd, true);
-    },
-    uploadFrames(siteId, files) {
-        const fd = new FormData();
-        for (const f of files) fd.append("files", f);
-        return this.request("POST", `/api/sites/${siteId}/ppr/upload/frames`, fd, true);
-    },
-    deleteFrame(siteId, frameIndex) {
-        return this.request("DELETE", `/api/sites/${siteId}/ppr/frames/${frameIndex}`);
-    },
-    initializePPR(siteId) {
-        return this.request("POST", `/api/sites/${siteId}/ppr/initialize`);
+    createDocument(siteId, formData) {
+        return this.request("POST", `/api/projects/${siteId}/document`, formData, true);
     },
 
     // ============================================
-    // Скачивание документов
-    // ============================================
-    downloadPPRUrl(siteId) {
-        return `/api/sites/${siteId}/ppr/download/ppr`;
-    },
-    downloadCalendarUrl(siteId) {
-        return `/api/sites/${siteId}/ppr/download/calendar`;
-    },
-
-    // ============================================
-    // Analysis
+    // Анализ
     // ============================================
     analyzeFrames(siteId, files) {
         const fd = new FormData();
-        for (const f of files) fd.append("files", f);
-        return this.request("POST", `/api/sites/${siteId}/analysis/frames`, fd, true);
+        for (const f of files) fd.append("frames", f);
+        return this.request("POST", `/api/projects/${siteId}/analyze`, fd, true);
     },
 };

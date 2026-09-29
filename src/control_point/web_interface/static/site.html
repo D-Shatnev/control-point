@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LCT — Стройка</title>
     <link rel="stylesheet" href="/static/css/style.css">
+    <script>
+        (function () {
+            var t = localStorage.getItem("lct-theme");
+            if (!t) {
+                t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+            }
+            document.documentElement.setAttribute("data-theme", t);
+        })();
+    </script>
 </head>
 <body>
     <header class="header">
@@ -17,23 +26,18 @@
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
             </button>
+            <button id="btn-theme" class="btn-theme" title="Сменить тему">☀</button>
         </div>
     </header>
 
-    <!-- ============================================================ -->
-    <!-- Drawer — панель настроек -->
-    <!-- ============================================================ -->
+    <!-- Drawer -->
     <div id="drawer-overlay" class="drawer-overlay hidden"></div>
-
     <aside id="drawer" class="drawer hidden">
         <div class="drawer-header">
             <h3>Настройки</h3>
             <button id="btn-drawer-close" class="btn-close" title="Закрыть">×</button>
         </div>
-
         <div class="drawer-body">
-
-            <!-- Профиль объекта -->
             <section class="drawer-section" data-accordion>
                 <div class="drawer-section-header" data-toggle>
                     <span class="accordion-arrow">▸</span>
@@ -50,7 +54,6 @@
                 </div>
             </section>
 
-            <!-- Документы -->
             <section class="drawer-section" data-accordion>
                 <div class="drawer-section-header" data-toggle>
                     <span class="accordion-arrow">▸</span>
@@ -62,28 +65,132 @@
                     </div>
                 </div>
             </section>
-
         </div>
     </aside>
 
-    <!-- ============================================================ -->
-    <!-- Основной контент -->
-    <!-- ============================================================ -->
     <main class="container">
 
-        <!-- СТАТУС -->
-        <section class="status-card" id="status-card">
-            <div class="status-card-header">
-                <span class="status-card-label">// Текущий статус</span>
-                <span class="status-card-badge" id="status-badge">—</span>
+        <!-- ИНИЦИАЛИЗАЦИЯ -->
+        <section class="init-hero hidden" id="init-section">
+            <div class="init-hero-header">
+                <h2>Инициализация проекта</h2>
+                <p>Загрузите исходные данные, чтобы система построила план работ и начала мониторинг.</p>
             </div>
-            <div class="status-card-body" id="status-body">
-                <div class="loading">Загрузка</div>
+
+            <div class="init-cards">
+                <label class="init-card">
+                    <input type="radio" name="init-source" value="ppr">
+                    <div class="init-card-body">
+                        <div class="init-card-title">ППР (PDF)</div>
+                        <div class="init-card-desc">Готовый проект производства работ</div>
+                        <div class="init-picker">
+                            <span class="init-picker-label">Выбрать PDF</span>
+                            <span class="init-picker-name" id="file-ppr-name">Файл не выбран</span>
+                        </div>
+                        <input type="file" id="file-ppr" accept=".pdf" hidden>
+                    </div>
+                </label>
+
+                <label class="init-card">
+                    <input type="radio" name="init-source" value="csv">
+                    <div class="init-card-body">
+                        <div class="init-card-title">Календарный план (CSV/XLSX)</div>
+                        <div class="init-card-desc">Система сгенерирует ППР автоматически</div>
+                        <div class="init-picker">
+                            <span class="init-picker-label">Выбрать CSV/XLSX</span>
+                            <span class="init-picker-name" id="file-csv-name">Файл не выбран</span>
+                        </div>
+                        <input type="file" id="file-csv" accept=".csv,.xlsx,.xls" hidden>
+                    </div>
+                </label>
+
+                <label class="init-card">
+                    <input type="radio" name="init-source" value="csv+frames">
+                    <div class="init-card-body">
+                        <div class="init-card-title">Календарный план + кадры</div>
+                        <div class="init-card-desc">CSV/XLSX и фотографии с площадки</div>
+                        <div class="init-picker">
+                            <span class="init-picker-label">Выбрать CSV/XLSX</span>
+                            <span class="init-picker-name" id="file-csv-frames-name">Файл не выбран</span>
+                        </div>
+                        <input type="file" id="file-csv-frames" accept=".csv,.xlsx,.xls" hidden>
+
+                        <div class="init-picker init-picker-frames">
+                            <span class="init-picker-label">Кадры</span>
+                            <span class="init-picker-name" id="file-frames-name">Файлы не выбраны</span>
+                        </div>
+                        <input type="file" id="file-frames" accept="image/*" multiple hidden>
+                    </div>
+                </label>
+            </div>
+
+            <div id="init-status" class="create-status"></div>
+
+            <div class="init-hero-actions">
+                <button id="btn-initialize" class="btn btn-primary btn-lg" disabled>
+                    Инициализировать
+                </button>
             </div>
         </section>
 
-        <!-- АНАЛИЗ КАДРОВ -->
-        <section class="analysis-hero">
+        <!-- СТАТУС -->
+        <section class="status-card hidden" id="status-card">
+            <div class="status-card-header">
+                <span class="status-card-label">// Текущий статус</span>
+                <span class="status-card-badge unknown" id="status-badge">нет данных</span>
+            </div>
+
+            <div class="status-card-body" id="status-body">
+                <div class="status-grid">
+                    <div class="status-ring-wrap" id="status-ring-wrap">
+                        <svg class="status-ring" viewBox="0 0 120 120">
+                            <circle class="ring-track" cx="60" cy="60" r="52"/>
+                            <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="52"
+                                    stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+                        </svg>
+                        <div class="status-ring-label">
+                            <span class="status-ring-value" id="ring-value">—</span>
+                            <span class="status-ring-caption" id="ring-caption">нет данных</span>
+                        </div>
+                    </div>
+
+                    <div class="status-breakdown"></div>
+                    <div class="status-meta"></div>
+                </div>
+
+                <div class="status-inprogress hidden">
+                    <span class="status-inprogress-label">Сейчас в работе</span>
+                    <span class="status-inprogress-value"></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- АЛЕРТЫ -->
+        <section class="alerts-section hidden" id="alerts-section">
+            <div class="alerts-header">
+                <span class="alerts-label">// Алерты проекта</span>
+            </div>
+            <div id="alerts-list" class="alerts-list"></div>
+        </section>
+
+        <!-- ЭТАПЫ -->
+        <section class="stages-section hidden" id="stages-section">
+            <div class="stages-header">
+                <span class="stages-label">// Этапы</span>
+            </div>
+            <div id="stages-list" class="stages-list"></div>
+        </section>
+
+        <!-- НЕЦЕЛЕВАЯ ТЕХНИКА -->
+        <section class="unplanned-section hidden" id="unplanned-section">
+            <div class="unplanned-header">
+                <span class="unplanned-label">// Нецелевая техника</span>
+            </div>
+            <div id="unplanned-list" class="unplanned-list"></div>
+        </section>
+
+        <!-- АНАЛИЗ -->
+        <section class="analysis-hero hidden" id="analysis-hero">
             <div class="analysis-hero-header">
                 <h2>Анализ новых кадров</h2>
                 <p>Загрузите свежие кадры с площадки, чтобы оценить текущий статус работ.</p>
@@ -109,10 +216,8 @@
             <div id="analysis-result" class="analysis-result"></div>
         </section>
 
-        <!-- ============================================ -->
-        <!-- ППР — вторичное, аккордеон -->
-        <!-- ============================================ -->
-        <section class="ppr-section" id="ppr-section">
+        <!-- ППР -->
+        <section class="ppr-section hidden" id="ppr-section">
             <div class="ppr-section-header" id="ppr-section-header">
                 <span class="accordion-arrow">▸</span>
                 <span class="ppr-section-title">Состав работ по проекту</span>
@@ -136,6 +241,7 @@
 
     <script src="/static/js/api.js"></script>
     <script src="/static/js/units.js"></script>
+    <script src="/static/js/theme.js"></script>
     <script src="/static/js/site.js"></script>
 </body>
 </html>

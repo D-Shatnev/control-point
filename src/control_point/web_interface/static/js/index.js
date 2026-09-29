@@ -6,9 +6,11 @@ const formCreate = document.getElementById("form-create");
 const createStatus = document.getElementById("create-status");
 const btnSubmit = document.getElementById("btn-submit-create");
 
-let selectedPPR = null;
-let selectedCSV = null;
-let selectedFrames = [];
+const workHoursFields = document.getElementById("work-hours-fields");
+const inputStart = document.getElementById("create-start");
+const inputEnd = document.getElementById("create-end");
+
+const CLIENT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 
 
 // ============================================================
@@ -36,9 +38,7 @@ function renderSites(sites) {
             <h3>${escapeHtml(site.name)}</h3>
             ${site.address ? `<div class="address">${escapeHtml(site.address)}</div>` : ""}
             <div class="badges">
-                ${site.has_ppr
-                    ? `<span class="badge badge-success">ППР готов</span>`
-                    : `<span class="badge">ППР не инициализирован</span>`}
+                <span class="badge">${escapeHtml(site.timezone || "")}</span>
             </div>
             <div class="actions">
                 <button class="btn btn-danger btn-delete" data-id="${site.id}">Удалить</button>
@@ -65,99 +65,90 @@ function renderSites(sites) {
 
 
 // ============================================================
-// Модалка создания
+// Модалка
 // ============================================================
 
 function openCreateModal() {
     formCreate.reset();
-    selectedPPR = null;
-    selectedCSV = null;
-    selectedFrames = [];
-
-    document.getElementById("file-ppr-name").textContent = "Файл не выбран";
-    document.getElementById("file-csv-name").textContent = "Файл не выбран";
-    document.getElementById("frames-hint").textContent = "Файлы не выбраны";
-
+    workHoursFields.classList.add("hidden");
     createStatus.textContent = "";
     createStatus.className = "create-status";
-
-    // радио: ppr по умолчанию
-    document.querySelector('input[name="source"][value="ppr"]').checked = true;
-    updateSourceUI();
-
     modal.classList.remove("hidden");
+    updateWorkModeUI();
 }
-
 
 function closeCreateModal() {
     modal.classList.add("hidden");
 }
 
 
-// ============================================================
-// Выбор источника (радио)
-// ============================================================
+document.querySelectorAll('input[name="workmode"]').forEach(radio => {
+    radio.addEventListener("change", updateWorkModeUI);
+});
 
-function updateSourceUI() {
-    const val = document.querySelector('input[name="source"]:checked').value;
+
+function updateWorkModeUI() {
+    const val = document.querySelector('input[name="workmode"]:checked').value;
+    workHoursFields.classList.toggle("hidden", val !== "custom");
 
     document.querySelectorAll(".radio-card").forEach(card => {
         const input = card.querySelector('input[type="radio"]');
         card.classList.toggle("active", input.checked);
     });
 
-    const framesInside = document.getElementById("frames-inside");
-    if (framesInside) {
-        framesInside.style.display = val === "csv" ? "" : "none";
-    }
-
-    // сброс кадров при PDF
-    if (val === "ppr") {
-        selectedFrames = [];
-        document.getElementById("frames-hint").textContent = "Файлы не выбраны";
+    if (val === "round") {
+        inputStart.value = "";
+        inputEnd.value = "";
     }
 }
 
 
-document.querySelectorAll('input[name="source"]').forEach(radio => {
-    radio.addEventListener("change", updateSourceUI);
-});
-
-
-// ============================================================
-// Выбор файлов
-// ============================================================
-
-document.getElementById("create-ppr").addEventListener("change", (e) => {
-    selectedPPR = e.target.files[0] || null;
-    document.getElementById("file-ppr-name").textContent =
-        selectedPPR ? selectedPPR.name : "Файл не выбран";
-});
-
-document.getElementById("create-csv").addEventListener("change", (e) => {
-    selectedCSV = e.target.files[0] || null;
-    document.getElementById("file-csv-name").textContent =
-        selectedCSV ? selectedCSV.name : "Файл не выбран";
-});
-
-document.getElementById("create-frames").addEventListener("change", (e) => {
-    selectedFrames = Array.from(e.target.files);
-    document.getElementById("frames-hint").textContent =
-        selectedFrames.length
-            ? `Выбрано файлов: ${selectedFrames.length}`
-            : "Файлы не выбраны";
-});
-
-
-// Клик по file-picker → открывает скрытый input
-document.querySelectorAll(".file-picker").forEach(picker => {
-    picker.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const targetId = picker.dataset.target;
-        document.getElementById(targetId).click();
+// Маска HH:MM
+function attachTimeMask(input) {
+    input.addEventListener("input", () => {
+        let v = input.value.replace(/\D/g, "").slice(0, 4);
+        if (v.length > 2) v = v.slice(0, 2) + ":" + v.slice(2);
+        input.value = v;
     });
-});
+}
+
+attachTimeMask(inputStart);
+attachTimeMask(inputEnd);
+
+
+function isValidTime(str) {
+    if (!/^\d{2}:\d{2}$/.test(str)) return false;
+    const [h, m] = str.split(":").map(Number);
+    return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+
+// ============================================================
+// Сбор данных формы
+// ============================================================
+
+function collectProfile() {
+    const profile = {};
+    let hasAny = false;
+    document.querySelectorAll("[data-profile-field]").forEach(input => {
+        const key = input.dataset.profileField;
+        const val = input.value.trim();
+        if (val !== "") {
+            profile[key] = parseFloat(val);
+            hasAny = true;
+        }
+    });
+    return hasAny ? profile : null;
+}
+
+
+function collectWorkingHours() {
+    const mode = document.querySelector('input[name="workmode"]:checked').value;
+    if (mode === "round") {
+        return { start: null, end: null };
+    }
+    return { start: inputStart.value, end: inputEnd.value };
+}
 
 
 // ============================================================
@@ -168,62 +159,42 @@ formCreate.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const name = document.getElementById("create-name").value.trim();
-    const address = document.getElementById("create-address").value.trim() || null;
-    const description = document.getElementById("create-description").value.trim() || null;
-    const objectType = document.getElementById("create-object-type").value || null;
-    const source = document.querySelector('input[name="source"]:checked').value;
+    const address = document.getElementById("create-address").value.trim();
 
-    if (!name) {
-        setStatus("Введите название стройки", "error");
-        return;
+    if (!name) return setStatus("Введите название", "error");
+    if (!address) return setStatus("Введите адрес", "error");
+
+    const mode = document.querySelector('input[name="workmode"]:checked').value;
+    let workingHours;
+
+    if (mode === "round") {
+        workingHours = { start: null, end: null };
+    } else {
+        if (!isValidTime(inputStart.value)) return setStatus("Начало смены: HH:MM", "error");
+        if (!isValidTime(inputEnd.value)) return setStatus("Конец смены: HH:MM", "error");
+        if (inputStart.value >= inputEnd.value) return setStatus("Начало должно быть раньше конца", "error");
+        workingHours = { start: inputStart.value, end: inputEnd.value };
     }
 
-    if (source === "ppr" && !selectedPPR) {
-        setStatus("Выберите PDF-файл ППР", "error");
-        return;
-    }
+    const profile = collectProfile();
 
-    if (source === "csv" && !selectedCSV) {
-        setStatus("Выберите CSV/XLSX-файл календарного плана", "error");
-        return;
-    }
+    const payload = {
+        name,
+        address,
+        timezone: CLIENT_TIMEZONE,
+        working_hours: workingHours,
+    };
+    if (profile) payload.profile = profile;
 
     btnSubmit.disabled = true;
 
     try {
-        // 1. Создаём стройку
-        setStatus("Создание стройки...", "loading");
-        const site = await API.createSite({ name, address, description });
-
-        // 2. Загружаем кадры (только для CSV)
-        if (source === "csv" && selectedFrames.length) {
-            setStatus("Загрузка кадров...", "loading");
-            await API.uploadFrames(site.id, selectedFrames);
-        }
-
-        // 3. Загружаем источник плана
-        if (source === "ppr") {
-            setStatus("Загрузка ППР...", "loading");
-            await API.uploadPPR(site.id, selectedPPR);
-        } else {
-            setStatus("Загрузка календарного плана...", "loading");
-            await API.uploadCalendar(site.id, selectedCSV);
-        }
-
-        // 4. Сохраняем тип объекта
-        if (objectType) {
-            await API.updatePPR(site.id, { object_type: objectType });
-        }
-
-        // 5. Инициализация
-        setStatus("Инициализация ППР (может занять минуту)...", "loading");
-        await API.initializePPR(site.id);
-
-        setStatus("Готово. Переход...", "success");
+        setStatus("Создание...", "loading");
+        const site = await API.createSite(payload);
+        setStatus("Готово", "success");
         setTimeout(() => {
             window.location.href = `/site/${site.id}`;
-        }, 800);
-
+        }, 500);
     } catch (err) {
         setStatus(`Ошибка: ${err.message}`, "error");
         btnSubmit.disabled = false;
@@ -234,6 +205,25 @@ formCreate.addEventListener("submit", async (e) => {
 function setStatus(text, kind) {
     createStatus.textContent = text;
     createStatus.className = `create-status ${kind}`;
+}
+
+function updateWorkModeUI() {
+    const val = document.querySelector('input[name="workmode"]:checked').value;
+    const isCustom = val === "custom";
+
+    workHoursFields.classList.toggle("hidden", !isCustom);
+    inputStart.disabled = !isCustom;
+    inputEnd.disabled = !isCustom;
+
+    document.querySelectorAll(".radio-card").forEach(card => {
+        const input = card.querySelector('input[type="radio"]');
+        card.classList.toggle("active", input.checked);
+    });
+
+    if (!isCustom) {
+        inputStart.value = "";
+        inputEnd.value = "";
+    }
 }
 
 
