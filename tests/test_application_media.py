@@ -38,6 +38,30 @@ def test_parse_exif_captured_at_uses_project_timezone_without_offset() -> None:
     assert captured_at == datetime(2026, 1, 2, 0, 4, 5, tzinfo=UTC)
 
 
+def test_parse_captured_at_supports_compact_and_separated_camera_names() -> None:
+    """Filename parsing handles common camera exports beyond one fixed separator."""
+    cases = {
+        "IMG_20260102_030405.jpg": datetime(2026, 1, 2, 0, 4, 5, tzinfo=UTC),
+        "CAM-2026.01.02-03-04-05.png": datetime(2026, 1, 2, 0, 4, 5, tzinfo=UTC),
+        "02-01-2026 03.04.05.webp": datetime(2026, 1, 2, 0, 4, 5, tzinfo=UTC),
+    }
+
+    assert {filename: media.parse_captured_at(filename, "Europe/Moscow") for filename in cases} == cases
+
+
+def test_parse_captured_at_honors_filename_utc_offset() -> None:
+    """An explicit filename offset takes precedence over the project timezone."""
+    captured_at = media.parse_captured_at("camera_2026-01-02T03:04:05+05:00.jpg", "Europe/Moscow")
+
+    assert captured_at == datetime(2026, 1, 1, 22, 4, 5, tzinfo=UTC)
+
+
+def test_parse_captured_at_rejects_yearless_or_implausible_filename_dates() -> None:
+    """Ambiguous identifiers do not accidentally become construction facts."""
+    assert media.parse_captured_at("camera_12-34-56.jpg", "Europe/Moscow") is None
+    assert media.parse_captured_at("camera_21260102_030405.jpg", "Europe/Moscow") is None
+
+
 def test_get_detector_reuses_one_process_instance(monkeypatch) -> None:
     """The existing detector accessor remains the single process-level lifecycle owner."""
     created: list[object] = []

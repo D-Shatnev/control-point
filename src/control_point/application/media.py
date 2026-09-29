@@ -41,17 +41,69 @@ _TIMESTAMP_PATTERNS: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"(\d{4})[-_./](\d{2})[-_./](\d{2})"), ("year", "month", "day")),
 ]
 
+_FILENAME_DATETIME_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (
+        re.compile(
+            r"(?<!\d)(\d{4})[._/-]?(\d{2})[._/-]?(\d{2})[Tt _-]?(\d{2})[.:_-]?(\d{2})"
+            r"(?:[.:_-]?(\d{2}))?(?:[,.](\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?(?!\d)"
+        ),
+        ("year", "month", "day", "hour", "minute", "second", "microsecond", "offset"),
+    ),
+    (
+        re.compile(
+            r"(?<!\d)(\d{2})[._/-](\d{2})[._/-](\d{4})[Tt _-]?(\d{2})[.:_-]?(\d{2})"
+            r"(?:[.:_-]?(\d{2}))?(?:[,.](\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?(?!\d)"
+        ),
+        ("day", "month", "year", "hour", "minute", "second", "microsecond", "offset"),
+    ),
+)
+
+_MIN_CAPTURE_YEAR = 1970
+_MAX_CAPTURE_YEAR = 2100
+
+
+def _datetime_from_filename_match(match: re.Match[str], field_names: tuple[str, ...]) -> datetime | None:
+    """Build a datetime from one common camera-name pattern, including offsets."""
+    values = dict(zip(field_names, match.groups(), strict=True))
+    try:
+        timestamp = datetime(
+            int(values["year"]),
+            int(values["month"]),
+            int(values["day"]),
+            int(values["hour"]),
+            int(values["minute"]),
+            int(values["second"] or 0),
+            int((values["microsecond"] or "").ljust(6, "0") or 0),
+        )
+    except ValueError:
+        return None
+    if not _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR:
+        return None
+    offset = values["offset"]
+    if offset is None:
+        return timestamp
+    try:
+        return datetime.fromisoformat(f"{timestamp.isoformat()}{'+00:00' if offset == 'Z' else offset}")
+    except ValueError:
+        return None
+
 
 def _parse_naive_timestamp(filename: str) -> datetime | None:
-    """Extract a naive timestamp from a camera filename when possible."""
+    """Extract a timestamp from conventional camera filenames when possible."""
     stem = Path(filename).stem
+    for pattern, field_names in _FILENAME_DATETIME_PATTERNS:
+        match = pattern.search(stem)
+        if match is not None:
+            timestamp = _datetime_from_filename_match(match, field_names)
+            if timestamp is not None:
+                return timestamp
     for pattern, field_names in _TIMESTAMP_PATTERNS:
         match = pattern.search(stem)
         if match is None:
             continue
         values = dict(zip(field_names, (int(value) for value in match.groups()), strict=True))
         try:
-            return datetime(
+            timestamp = datetime(
                 values.get("year", 0),
                 values.get("month", 1),
                 values.get("day", 1),
@@ -61,18 +113,23 @@ def _parse_naive_timestamp(filename: str) -> datetime | None:
             )
         except ValueError:
             continue
+        if _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR:
+            return timestamp
     try:
-        return dateutil_parser.parse(stem, fuzzy=True)
+        timestamp = dateutil_parser.parse(stem, fuzzy=True, default=datetime(_MIN_CAPTURE_YEAR, 1, 1))
     except (OverflowError, TypeError, ValueError):
         return None
+    return timestamp if _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR else None
 
 
 def parse_captured_at(filename: str, timezone: str) -> datetime | None:
-    """Return the filename timestamp interpreted in ``timezone`` and converted to UTC."""
+    """Return a filename timestamp in UTC, honoring an embedded numeric offset."""
     timestamp = _parse_naive_timestamp(filename)
     if timestamp is None:
         return None
-    return timestamp.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=ZoneInfo(timezone))
+    return timestamp.astimezone(UTC)
 
 
 def parse_exif_captured_at(content: bytes, timezone: str) -> datetime | None:
