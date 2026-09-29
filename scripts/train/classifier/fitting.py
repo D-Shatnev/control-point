@@ -1,10 +1,10 @@
 """
-Бинарный классификатор страниц: есть таблица / нет таблицы.
+Binary page classifier: there is a table / there is no table.
 
-Основа: ResNet-18, предобученный на ImageNet, с заменённым
-последним слоем на 2 класса.
+Basis: ResNet-18, pre-trained on ImageNet, with
+the last layer replaced by 2 classes.
 
-Ожидаемая структура датасета:
+Expected dataset structure:
     data/
         train/
             has_table/     *.png
@@ -19,31 +19,30 @@ import logging
 from pathlib import Path
 
 import torch
-import torch.nn as nn
+from PIL import Image
+from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import datasets, models, transforms
-from PIL import Image
-
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("table-clf")
 
 
 # ---------------------------------------------------------------------------
-# Конфигурация
+# Configuration
 # ---------------------------------------------------------------------------
 
-IMAGE_SIZE = 384          # стандарт для ResNet
+IMAGE_SIZE = 384          # standard for ResNet
 BATCH_SIZE = 32
 NUM_EPOCHS = 15
 LEARNING_RATE = 1e-3
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-CLASSES = ["no_table", "has_table"]  # порядок важен: 0=no_table, 1=has_table
+CLASSES = ["no_table", "has_table"]  # the order is important: 0=no_table, 1=has_table
 
 
 # ---------------------------------------------------------------------------
-# Трансформации
+# Transformations
 # ---------------------------------------------------------------------------
 
 train_transform = transforms.Compose([
@@ -64,11 +63,11 @@ val_transform = transforms.Compose([
 
 
 # ---------------------------------------------------------------------------
-# Модель
+# Model
 # ---------------------------------------------------------------------------
 
 def build_model() -> nn.Module:
-    """ResNet-18 с заменённым последним слоем на бинарную классификацию."""
+    """ResNet-18 with the last layer replaced by binary classification."""
     model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
     # Замораживаем backbone — обучаем только голову
     for param in model.parameters():
@@ -78,7 +77,7 @@ def build_model() -> nn.Module:
 
 
 # ---------------------------------------------------------------------------
-# Обучение
+# Training
 # ---------------------------------------------------------------------------
 
 def train(data_dir: str | Path, output_path: str | Path) -> None:
@@ -87,7 +86,7 @@ def train(data_dir: str | Path, output_path: str | Path) -> None:
     train_ds = datasets.ImageFolder(data_dir / "train", transform=train_transform)
     val_ds = datasets.ImageFolder(data_dir / "val", transform=val_transform)
 
-    log.info(f"Классы: {train_ds.classes}")
+    log.info(f"Classes: {train_ds.classes}")
     log.info(f"Train: {len(train_ds)}, Val: {len(val_ds)}")
 
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=2)
@@ -150,17 +149,17 @@ def train(data_dir: str | Path, output_path: str | Path) -> None:
                 "classes": train_ds.classes,
                 "image_size": IMAGE_SIZE,
             }, output_path)
-            log.info(f"  Сохранена лучшая модель (val_acc={val_acc:.3f})")
+            log.info(f"  The best model has been saved (val_acc={val_acc:.3f})")
 
-    log.info(f"Готово. Лучшая val_acc={best_val_acc:.3f}. Модель: {output_path}")
+    log.info(f"Done. The best val_acc={best_val_acc:.3f}. Model: {output_path}")
 
 
 # ---------------------------------------------------------------------------
-# Инференс
+# Inference
 # ---------------------------------------------------------------------------
 
 class TableClassifier:
-    def __init__(self, model_path: str | Path):
+    def __init__(self, model_path: str | Path) -> None:
         checkpoint = torch.load(model_path, map_location=DEVICE)
         self.classes = checkpoint["classes"]
         self.image_size = checkpoint.get("image_size", IMAGE_SIZE)
@@ -181,8 +180,8 @@ class TableClassifier:
     @torch.no_grad()
     def predict(self, image_bytes: bytes) -> tuple[bool, float]:
         """
-        Возвращает (has_table, confidence).
-        has_table=True, если модель уверена, что на странице таблица.
+        Returns (has_table, confidence).
+        has_table=True if the model is sure that there is a table on the page.
         """
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
         tensor = self.transform(img).unsqueeze(0).to(DEVICE)
@@ -194,14 +193,14 @@ class TableClassifier:
 
 
 # ---------------------------------------------------------------------------
-# Точка входа
+# Entry point
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    # Обучение
+    # Train
     train(data_dir="data", output_path="./table_classifier.pt")
 
-    # Проверка на одной картинке
+    # Checking on a single image
     clf = TableClassifier("table_classifier.pt")
     with open("page_57.png", "rb") as f:
         has_table, conf = clf.predict(f.read())
