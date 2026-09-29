@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, time
 from sqlite3 import Row
+from zoneinfo import ZoneInfo
 
 from control_point.web_interface.api.schemas import (
     ProjectCreate,
@@ -32,6 +33,7 @@ def _row_to_project(row: Row) -> Project:
             start=_parse_time(row["working_day_start"]),
             end=_parse_time(row["working_day_end"]),
         ),
+        timezone=row["timezone"],
         context_json=row["context_json"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )
@@ -89,21 +91,22 @@ class ProjectService:
 
     @staticmethod
     def create_project(db: Database, payload: ProjectCreate) -> Project | None:
-        now = datetime.now().isoformat()
+        now = datetime.now(ZoneInfo(payload.timezone)).isoformat()
         wh = payload.working_hours
 
         with db.connection() as conn:
             cursor = conn.execute(
                 """
                 INSERT INTO projects
-                    (name, address, working_day_start, working_day_end, context_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (name, address, working_day_start, working_day_end, timezone, context_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.name.strip(),
                     payload.address.strip(),
                     wh.start.strftime("%H:%M") if wh.start else None,
                     wh.end.strftime("%H:%M") if wh.end else None,
+                    payload.timezone,
                     ObjectProfile().model_dump_json(),
                     now,
                 ),

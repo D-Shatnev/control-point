@@ -17,6 +17,7 @@ def project_to_out(db: Database, project: Project) -> ProjectOut:
         name=project.name,
         address=project.address,
         working_hours=WorkingHoursSchema.model_validate(project.working_hours),
+        timezone=project.timezone,
         created_at=project.created_at,
         profile=profile,
         has_document=ProjectService.has_document(db, project.id),

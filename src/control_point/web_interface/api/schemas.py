@@ -5,8 +5,8 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from control_point.ppr.generator.geometry import ObjectProfile 
 from control_point.ppr.models import PPRType, Job
 
-
 from pydantic import BaseModel, ConfigDict, model_validator, field_validator, field_serializer
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class WorkingHoursSchema(BaseModel):
@@ -51,6 +51,7 @@ class ProjectOut(BaseModel):
     name: str
     address: str
     working_hours: WorkingHoursSchema
+    timezone: str
     created_at: datetime
     profile: ObjectProfile
 
@@ -59,6 +60,16 @@ class ProjectCreate(BaseModel):
     name: str
     address: str
     working_hours: WorkingHoursSchema
+    timezone: str = "Europe/Moscow"
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_tz(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError:
+            raise ValueError("Некорректная IANA timezone")
+        return value
 
 
 class ProjectUpdate(BaseModel):
