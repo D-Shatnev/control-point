@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
+from PIL import Image
 
 from control_point.application.documents import (
     DocumentProcessingError,
@@ -19,6 +21,13 @@ from control_point.application.documents import (
 from control_point.ppr.generator.geometry import ObjectProfile
 from control_point.ppr.models import PPR, PPRType
 from control_point.storage import OperationStatus, ProjectDocument, SourceAssetKind
+
+
+def _jpeg() -> bytes:
+    """Create a minimal valid context image without a filesystem fixture."""
+    output = io.BytesIO()
+    Image.new("RGB", (1, 1), "white").save(output, format="JPEG")
+    return output.getvalue()
 
 
 @dataclass
@@ -158,7 +167,7 @@ def test_initialize_calendar_with_context_frames_uses_generator(tmp_path: Path) 
         workflow(tmp_path).initialize(
             7,
             calendar_file=UploadedSource("calendar.csv", b"name,start,stop\nwork,2026-01-01,2026-01-02\n"),
-            frames=(UploadedSource("context image.jpg", b"image"),),
+            frames=(UploadedSource("context image.jpg", _jpeg()),),
         )
     )
 

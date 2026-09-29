@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 import cv2
 import numpy as np
 from dateutil import parser as dateutil_parser
+from PIL import Image, UnidentifiedImageError
 
 from control_point.detector import YOLODetector
 
@@ -71,6 +73,29 @@ def parse_captured_at(filename: str, timezone: str) -> datetime | None:
     if timestamp is None:
         return None
     return timestamp.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC)
+
+
+def parse_exif_captured_at(content: bytes, timezone: str) -> datetime | None:
+    """Read a photo's EXIF capture time and normalize it to UTC when present."""
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            exif = image.getexif()
+    except (OSError, UnidentifiedImageError):
+        return None
+    raw_timestamp = next((exif.get(tag) for tag in (36867, 36868, 306) if exif.get(tag)), None)
+    if not isinstance(raw_timestamp, str):
+        return None
+    try:
+        captured_at = datetime.strptime(raw_timestamp, "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+    offset = next((exif.get(tag) for tag in (36881, 36882) if exif.get(tag)), None)
+    if isinstance(offset, str) and re.fullmatch(r"[+-]\d{2}:\d{2}", offset):
+        try:
+            return datetime.fromisoformat(f"{captured_at.isoformat()}{offset}").astimezone(UTC)
+        except ValueError:
+            pass
+    return captured_at.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC)
 
 
 def decode_image(data: bytes) -> np.ndarray:

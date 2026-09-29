@@ -36,6 +36,28 @@ def test_api_factory_exposes_project_routes() -> None:
     assert "/api/projects/{project_id}/analytics" in response.json()["paths"]
 
 
+def test_operational_health_and_readiness_endpoints(monkeypatch) -> None:
+    """Orchestrators can distinguish a live process from ready persistence."""
+    monkeypatch.setattr("control_point.api.app.ProjectService.list_projects", lambda: [])
+    client = TestClient(create_app())
+
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/ready").json() == {"status": "ready"}
+
+
+def test_readiness_reports_unavailable_persistence(monkeypatch) -> None:
+    """Readiness is negative when the mandatory database cannot be reached."""
+    def unavailable() -> list[object]:
+        raise OSError("database unavailable")
+
+    monkeypatch.setattr("control_point.api.app.ProjectService.list_projects", unavailable)
+
+    response = TestClient(create_app()).get("/ready")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Persistence is unavailable"}
+
+
 def test_composed_runtime_serves_the_browser_entry_page() -> None:
     """The optional web interface is mounted by the top-level runtime only."""
     client = TestClient(app)

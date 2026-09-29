@@ -6,9 +6,11 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from control_point.analytics import AnalyticsDashboard, AnalyticsPresenter
 from control_point.api.mappers import doc_to_out, fact_to_out, operation_to_out, project_to_out, source_asset_to_out
+from control_point.api.runtime import get_operation_limiter
 from control_point.api.schemas import (
     FactOut,
     ObjectProfile,
@@ -142,12 +144,13 @@ async def create_project_document(
 
     workflow = ProjectDocumentWorkflow()
     try:
-        document = await workflow.initialize(
-            project_id,
-            ppr_file=await source(ppr_file),
-            calendar_file=await source(calendar_file),
-            frames=uploaded_frames,
-        )
+        async with get_operation_limiter():
+            document = await workflow.initialize(
+                project_id,
+                ppr_file=await source(ppr_file),
+                calendar_file=await source(calendar_file),
+                frames=uploaded_frames,
+            )
     except ProjectNotFoundError as error:
         raise HTTPException(404, "Project not found") from error
     except ProjectDocumentExistsError as error:
@@ -304,7 +307,8 @@ async def analyze_project(
         for frame in frames
     ]
     try:
-        result = FrameAnalysisService().analyze(project_id, uploaded_frames)
+        async with get_operation_limiter():
+            result = await run_in_threadpool(FrameAnalysisService().analyze, project_id, uploaded_frames)
     except AnalysisProjectNotFoundError as error:
         raise HTTPException(404, "Project not found") from error
     except InvalidFrameInputError as error:

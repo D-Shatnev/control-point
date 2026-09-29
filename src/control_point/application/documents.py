@@ -10,6 +10,12 @@ from pathlib import Path
 
 from control_point.application.calendar_normalization import CalendarNormalizationError, normalize_calendar
 from control_point.application.projects import ProjectService
+from control_point.application.upload_validation import (
+    UploadValidationError,
+    validate_calendar,
+    validate_image,
+    validate_pdf,
+)
 from control_point.constants import get_input_data_dir
 from control_point.ppr.extractor import PPRExtractor
 from control_point.ppr.generator import PPRGenerator
@@ -156,23 +162,31 @@ class ProjectDocumentWorkflow:
     @staticmethod
     def _validate_pdf(source: UploadedSource) -> None:
         """Ensure the uploaded PPR source is a non-empty PDF."""
-        if Path(source.filename).suffix.lower() != ".pdf" or not source.content.startswith(b"%PDF-"):
+        if Path(source.filename).suffix.lower() != ".pdf":
             raise InvalidDocumentInputError("ppr_file must be a PDF")
+        try:
+            validate_pdf(source.content, "ppr_file")
+        except UploadValidationError as error:
+            raise InvalidDocumentInputError(str(error)) from error
 
     @staticmethod
     def _validate_calendar(source: UploadedSource) -> None:
         """Ensure calendar input uses one of the formats promised by the UI."""
         if Path(source.filename).suffix.lower() not in {".csv", ".xlsx", ".xls"}:
             raise InvalidDocumentInputError("calendar_file must be a CSV, XLSX, or XLS file")
-        if not source.content:
-            raise InvalidDocumentInputError("calendar_file must not be empty")
+        try:
+            validate_calendar(source.content, Path(source.filename).suffix.lower(), "calendar_file")
+        except UploadValidationError as error:
+            raise InvalidDocumentInputError(str(error)) from error
 
     def _validate_frame(self, source: UploadedSource) -> None:
         """Ensure optional site-context images have a supported image extension."""
-        if not source.content:
-            raise InvalidDocumentInputError("frames must not be empty")
         if Path(source.filename).suffix.lower() not in self._IMAGE_EXTENSIONS:
             raise InvalidDocumentInputError("frames must be JPEG, PNG, or WEBP images")
+        try:
+            validate_image(source.content, "frames")
+        except UploadValidationError as error:
+            raise InvalidDocumentInputError(str(error)) from error
 
     def _project_directory(self, project_id: int) -> Path:
         """Create and return the project's server-controlled input directory."""

@@ -1,7 +1,7 @@
 import pytest
 
-from control_point.equipment_matcher import match_equipment_class
 from control_point.equipment import EquipmentClass
+from control_point.equipment_matcher import match_equipment_class
 
 
 @pytest.mark.parametrize("name, expected", [

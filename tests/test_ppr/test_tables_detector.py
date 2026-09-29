@@ -10,6 +10,7 @@ from PIL import Image
 from torch import nn
 from torchvision import models
 
+from control_point.ppr.extractor import tables_detector
 from control_point.ppr.extractor.tables_detector import TableClassifier
 
 
@@ -34,3 +35,22 @@ def test_runtime_classifier_loads_training_checkpoint_contract(tmp_path: Path) -
 
     assert isinstance(has_table, bool)
     assert 0.0 <= confidence <= 1.0
+
+
+def test_get_table_classifier_reuses_process_resource(monkeypatch) -> None:
+    """Repeated PDF extraction does not reload one immutable checkpoint."""
+    created: list[tuple[str, str | None]] = []
+
+    class FakeClassifier:
+        """Record model construction without invoking Torch."""
+
+        def __init__(self, path: str, *, device: str | None = None) -> None:
+            created.append((path, device))
+
+    tables_detector.get_table_classifier.cache_clear()
+    monkeypatch.setattr(tables_detector, "TableClassifier", FakeClassifier)
+
+    first = tables_detector.get_table_classifier("/model.pt", "cpu")
+    assert first is tables_detector.get_table_classifier("/model.pt", "cpu")
+    assert created == [("/model.pt", "cpu")]
+    tables_detector.get_table_classifier.cache_clear()

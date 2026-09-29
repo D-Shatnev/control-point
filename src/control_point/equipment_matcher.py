@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001, RUF002
 """Equipment classification module.
 
 This module provides functionality to match arbitrary Russian equipment

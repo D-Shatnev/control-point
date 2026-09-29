@@ -31,3 +31,32 @@ def get_tables_detection_model_path() -> str | None:
 def get_tables_detector_device() -> str:
     """Return the Torch device used for table-page classification."""
     return os.getenv("TABLES_DETECTOR_DEVICE", "cpu")
+
+
+def _positive_environment_int(name: str, default: int) -> int:
+    """Read one positive integer setting with a safe, explicit default."""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def get_max_upload_bytes() -> int:
+    """Return the maximum accepted size of one uploaded source file."""
+    return _positive_environment_int("CONTROL_POINT_MAX_UPLOAD_BYTES", 20 * 1024 * 1024)
+
+
+def get_max_image_pixels() -> int:
+    """Return the maximum accepted decoded image area."""
+    return _positive_environment_int("CONTROL_POINT_MAX_IMAGE_PIXELS", 40_000_000)
+
+
+def get_max_frames_per_request() -> int:
+    """Return the upper bound for frames accepted by one analysis request."""
+    return _positive_environment_int("CONTROL_POINT_MAX_FRAMES_PER_REQUEST", 50)
+
+
+def get_max_concurrent_operations() -> int:
+    """Return the number of heavy project workflows allowed in one process."""
+    return _positive_environment_int("CONTROL_POINT_MAX_CONCURRENT_OPERATIONS", 2)

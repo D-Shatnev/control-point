@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from control_point.ppr.models import Job, ResourceKind, Units
 from control_point.equipment_matcher import match_equipment_class
-
+from control_point.ppr.models import Job, ResourceKind, Units
 
 _EQUIPMENT_UNITS = (Units.MAN_HOUR, Units.MACH_HOUR)
 _DEFAULT_MACHINE_HOURS = 0.1
@@ -16,10 +15,10 @@ StageDraft = tuple[str, date, date, dict[str, float]]
 
 
 def job_to_stage_draft(job: Job) -> StageDraft | None:
-    """Собрать черновик этапа из одного Job.
+    """Assemble a draft stage from a single Job.
 
-    Возвращает None, если у Job нет start/stop datetime — такой Job
-    не может стать этапом.
+    Returns ``None`` if the Job does not have a start/stop datetime and cannot
+    become a stage.
     """
     if job.start_datetime is None or job.stop_datetime is None:
         return None
@@ -49,7 +48,7 @@ def job_to_stage_draft(job: Job) -> StageDraft | None:
 
 
 def jobs_to_stage_drafts(jobs: list[Job]) -> list[StageDraft]:
-    """Собрать черновики этапов, пропуская Job'ы без дат."""
+    """Collect drafts of stages, skipping jobs without dates."""
     drafts = []
     for job in jobs:
         draft = job_to_stage_draft(job)
