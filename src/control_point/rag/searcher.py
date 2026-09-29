@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 from typing import Any, Protocol
 
 import pymorphy3
@@ -248,3 +249,9 @@ class Searcher:
         """Emit opt-in ranking diagnostics without changing search behavior."""
         if self.debug:
             LOGGER.debug("RAG %s for %r: %s", event, query, values)
+
+
+@lru_cache(maxsize=1)
+def get_searcher() -> Searcher:
+    """Return the process-wide RAG client and loaded embedding resources."""
+    return Searcher()

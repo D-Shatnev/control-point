@@ -17,7 +17,7 @@ from control_point.ppr.prompts import (
     load_site_context_prompt,
     load_tasks_schema,
 )
-from control_point.rag import Searcher
+from control_point.rag import get_searcher
 from control_point.vlm import VLMClient
 
 
@@ -34,7 +34,7 @@ class PPRGenerator:
     def __init__(
         self,
         client: VLMClient,
-        searcher_factory: Callable[[], JobSearcher] = Searcher,
+        searcher_factory: Callable[[], JobSearcher] = get_searcher,
         hierarchy_resolver: Callable[[str], list[tuple[str, str]]] = get_job_hierarchy,
     ) -> None:
         """Create a generator with production defaults or injectable offline dependencies."""

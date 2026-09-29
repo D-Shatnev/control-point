@@ -165,7 +165,9 @@ def test_idempotency():
         site_length_m=200, site_width_m=160, building_length_m=120, building_width_m=80, floors=20, pit_depth_m=14
     )
 
-    def rough_comparison(val1: float | int, val2: float | int):
+    def rough_comparison(val1: float|int|None, val2: float|int|None):
+        if val1 == val2:
+            return True
         return abs(val1 - val2) < 1e-3
 
     job = ppr_manager.dict_to_job(json.loads(JOB_EXAMPLE))

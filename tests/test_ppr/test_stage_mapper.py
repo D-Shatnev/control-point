@@ -2,9 +2,8 @@
 
 from datetime import datetime
 
-import pytest
-
-from control_point.ppr.manager.stage_mapper import PPRStageMappingError, job_to_stage_draft
+from control_point.equipment import EquipmentClass
+from control_point.ppr.manager.stage_mapper import job_to_stage_draft
 from control_point.ppr.models import Allocation, Job, ResourceKind, Task, Units
 
 
@@ -40,11 +39,10 @@ def test_job_to_stage_draft_accumulates_machine_hours() -> None:
         "Foundation",
         datetime(2026, 1, 2).date(),
         datetime(2026, 1, 5).date(),
-        {"Excavator": 4.5},
+        {EquipmentClass.EXCAVATOR.value: 4.5},
     )
 
 
-def test_job_to_stage_draft_rejects_undated_job() -> None:
-    """A nullable PPR schedule cannot silently produce an invalid project baseline."""
-    with pytest.raises(PPRStageMappingError, match="start and stop"):
-        job_to_stage_draft(Job(name="Undated"))
+def test_job_to_stage_draft_skips_undated_job() -> None:
+    """An undated PPR job does not create a baseline stage."""
+    assert job_to_stage_draft(Job(name="Undated")) is None

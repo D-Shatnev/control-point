@@ -9,7 +9,7 @@ from control_point.rag.errors import (
     RagPayloadError,
 )
 from control_point.rag.indexing import RagIndexBuilder
-from control_point.rag.searcher import Searcher
+from control_point.rag.searcher import Searcher, get_searcher
 
 __all__ = [
     "RagConfigurationError",
@@ -21,4 +21,5 @@ __all__ = [
     "RagSettings",
     "Searcher",
     "get_rag_settings",
+    "get_searcher",
 ]

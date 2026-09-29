@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from control_point.storage import ControlPointStorage, FactDetectionInput, WorkingHours
+from control_point.storage import (
+    ControlPointStorage,
+    FactDetectionInput,
+    OperationKind,
+    OperationStatus,
+    SourceAssetKind,
+    WorkingHours,
+)
 
 PROJECT_ADDRESS = "1 Construction Street"
 
@@ -37,6 +44,7 @@ def test_project_round_trip_and_update(storage: ControlPointStorage) -> None:
     assert updated.name == "Updated site"
     assert updated.address == "2 Updated Street"
     assert updated.working_hours == WorkingHours(time(8), time(17, 30))
+    assert updated.timezone == "Europe/Moscow"
     assert updated.context_json == '{"access_restriction": "Updated"}'
     assert updated.created_at == project.created_at
     assert storage.get_project(project.id) == updated
@@ -48,6 +56,17 @@ def test_project_rejects_invalid_required_metadata(storage: ControlPointStorage)
         storage.create_project("Construction site", "   ")
     with pytest.raises(ValueError, match="context_json"):
         storage.create_project("Construction site", PROJECT_ADDRESS, context_json="not json")
+    with pytest.raises(ValueError, match="timezone"):
+        storage.create_project("Construction site", PROJECT_ADDRESS, timezone="not/a-timezone")
+
+
+def test_project_persists_a_custom_iana_timezone(storage: ControlPointStorage) -> None:
+    """Persist a validated IANA timezone without changing the positional API contract."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS, timezone="Asia/Kathmandu")
+
+    assert project.timezone == "Asia/Kathmandu"
+    assert project.created_at.tzinfo == UTC
+    assert storage.get_project(project.id) == project
 
 
 def test_context_images_store_and_return_blob_content(storage: ControlPointStorage) -> None:
@@ -70,6 +89,33 @@ def test_stage_equipment_hours_are_upserted_and_must_be_positive(storage: Contro
     assert storage.list_stage_equipment_hours(stage.id) == [updated]
     with pytest.raises(ValueError, match="greater than zero"):
         storage.set_stage_equipment_hours(stage.id, "dump_truck", 0)
+
+
+def test_project_document_rebuilds_derived_stages(storage: ControlPointStorage) -> None:
+    """Keep the document and its derived stage baseline synchronized atomically."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    initial_drafts = [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0})]
+
+    document = storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        initial_drafts,
+    )
+    assert storage.has_project_document(project.id)
+    assert storage.get_project_document(project.id) == document
+
+    updated = storage.update_project_document_with_stages(
+        project.id,
+        "[{}]",
+        [("Foundation", date(2024, 3, 3), date(2024, 3, 4), {"crane": 4.0})],
+    )
+
+    assert updated is not None
+    assert updated.jobs == "[{}]"
+    assert [stage.name for stage in storage.list_stages(project.id)] == ["Foundation"]
+    assert storage.list_stage_equipment_hours(storage.list_stages(project.id)[0].id)[0].equipment_name == "crane"
 
 
 def test_update_stage_validates_resulting_date_interval(storage: ControlPointStorage) -> None:
@@ -98,9 +144,7 @@ def test_fact_is_immutable_and_keeps_image_and_detections(storage: ControlPointS
     assert stored.fact == fact
     assert stored.image.content == b"fact-image"
     assert stored.image.media_type == "image/png"
-    assert [(item.equipment_name, item.bbox) for item in stored.detections] == [
-        ("excavator", (1.0, 2.0, 30.0, 40.0))
-    ]
+    assert [(item.equipment_name, item.bbox) for item in stored.detections] == [("excavator", (1.0, 2.0, 30.0, 40.0))]
 
 
 def test_fact_on_stage_end_date_is_returned_for_stage(storage: ControlPointStorage) -> None:
@@ -177,4 +221,41 @@ def test_fact_creation_rejects_naive_timestamp_and_invalid_bbox(storage: Control
             "image/jpeg",
             [FactDetectionInput("excavator", (2.0, 2.0, 1.0, 3.0))],
         )
+
+
+def test_source_assets_link_to_documents_and_operations_are_durable(storage: ControlPointStorage) -> None:
+    """Original inputs and workflow statuses survive independently of generated PPR data."""
+    project = storage.create_project("Asset project", "Address")
+    document = storage.create_project_document_with_stages(
+        project.id,
+        "PPR",
+        "partial",
+        "[]",
+        [],
+    )
+    asset = storage.create_source_asset(
+        project.id,
+        kind=SourceAssetKind.CALENDAR,
+        filename="calendar.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        content=b"calendar",
+    )
+    linked = storage.attach_source_assets_to_document(project.id, document.id, [asset.id])
+    operation = storage.create_project_operation(project.id, kind=OperationKind.DOCUMENT_INITIALIZATION)
+    completed = storage.update_project_operation(
+        operation.id,
+        status=OperationStatus.SUCCEEDED,
+        message="Generated",
+        document_id=document.id,
+    )
+
+    assert linked[0].document_id == document.id
+    stored = storage.get_source_asset(asset.id)
+    assert stored.asset.filename == "calendar.xlsx"
+    assert stored.content == b"calendar"
+    assert completed.status is OperationStatus.SUCCEEDED
+    assert completed.document_id == document.id
+    assert completed.started_at is None
+    assert completed.finished_at is not None
+    assert storage.list_project_operations(project.id) == [completed]
     assert storage.list_facts(project.id) == []

@@ -22,20 +22,57 @@ const pprSection = document.getElementById("ppr-section");
 const pprSectionHeader = document.getElementById("ppr-section-header");
 const pprSectionMeta = document.getElementById("ppr-section-meta");
 
+// --- Инициализация ---
+const initSection = document.getElementById("init-section");
+const initStatus = document.getElementById("init-status");
+const btnInitialize = document.getElementById("btn-initialize");
+
+let initPPRFile = null;
+let initCSVFile = null;
+let initCSVFramesFile = null;
+let initFrames = [];
+
 // --- Анализ ---
+const analysisHero = document.querySelector(".analysis-hero");
 const analysisDrop = document.getElementById("analysis-drop");
 const fileAnalysis = document.getElementById("file-analysis");
 const analysisFilesHint = document.getElementById("analysis-files-hint");
 const btnAnalyze = document.getElementById("btn-analyze");
 
-// --- Статус ---
-const statusBadge = document.getElementById("status-badge");
-const statusBody = document.getElementById("status-body");
+// --- Статус / алерты / этапы ---
+const statusCard = document.getElementById("status-card");
+const alertsSection = document.getElementById("alerts-section");
+const alertsList = document.getElementById("alerts-list");
+const stagesSection = document.getElementById("stages-section");
+const stagesList = document.getElementById("stages-list");
+const unplannedSection = document.getElementById("unplanned-section");
+const unplannedList = document.getElementById("unplanned-list");
 
 // --- Состояние ---
-let currentPPR = null;
+let currentDocument = null;
 let currentProfile = null;
 let selectedAnalysisFiles = [];
+
+const RING_CIRCUMFERENCE = 326.7;  // 2π·52
+
+
+// ============================================================
+// Показ / скрытие основных секций
+// ============================================================
+
+function showMainSections() {
+    statusCard?.classList.remove("hidden");
+    analysisHero?.classList.remove("hidden");
+}
+
+function hideMainSections() {
+    statusCard?.classList.add("hidden");
+    analysisHero?.classList.add("hidden");
+    alertsSection?.classList.add("hidden");
+    stagesSection?.classList.add("hidden");
+    unplannedSection?.classList.add("hidden");
+    pprSection?.classList.add("hidden");
+}
 
 
 // ============================================================
@@ -53,25 +90,425 @@ async function loadSite() {
 }
 
 
+async function loadAnalytics() {
+    try {
+        const dashboard = await API.getAnalytics(siteId);
+        renderStatus(dashboard);
+        renderAlerts(dashboard.project_alerts);
+        renderStages(dashboard.stages);
+        renderUnplanned(dashboard.unplanned_resources_log);
+    } catch (e) {
+        renderStatusEmpty();
+        console.error("loadAnalytics error:", e);
+    }
+}
+
+
 // ============================================================
-// Статус — заглушка
+// Инициализация документа
 // ============================================================
 
-function renderStatus() {
-    statusBadge.textContent = "Недостаточно данных";
-    statusBadge.className = "status-card-badge unknown";
+function resetInitExcept(activeValue) {
+    if (activeValue !== "ppr") {
+        initPPRFile = null;
+        document.getElementById("file-ppr").value = "";
+        document.getElementById("file-ppr-name").textContent = "Файл не выбран";
+    }
+    if (activeValue !== "csv") {
+        initCSVFile = null;
+        document.getElementById("file-csv").value = "";
+        document.getElementById("file-csv-name").textContent = "Файл не выбран";
+    }
+    if (activeValue !== "csv+frames") {
+        initCSVFramesFile = null;
+        initFrames = [];
+        document.getElementById("file-csv-frames").value = "";
+        document.getElementById("file-csv-frames-name").textContent = "Файл не выбран";
+        document.getElementById("file-frames").value = "";
+        document.getElementById("file-frames-name").textContent = "Файлы не выбраны";
+    }
+}
 
-    statusBody.innerHTML = `
-        <div class="status-card-empty">
-            Статус будет рассчитан после анализа кадров и сопоставления
-            с планом работ.
+
+function updateInitUI() {
+    const checked = document.querySelector('input[name="init-source"]:checked');
+    const val = checked?.value;
+
+    document.querySelectorAll(".init-card").forEach(card => {
+        const input = card.querySelector('input[type="radio"]');
+        card.classList.toggle("active", input.checked);
+    });
+
+    let ok = false;
+    if (val === "ppr") ok = !!initPPRFile;
+    else if (val === "csv") ok = !!initCSVFile;
+    else if (val === "csv+frames") ok = !!initCSVFramesFile && initFrames.length > 0;
+
+    btnInitialize.disabled = !ok;
+}
+
+
+document.querySelectorAll('input[name="init-source"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+        resetInitExcept(radio.value);
+        updateInitUI();
+    });
+});
+
+
+document.querySelectorAll(".init-picker").forEach(picker => {
+    picker.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const card = picker.closest(".init-card");
+        const radio = card.querySelector('input[name="init-source"]');
+        if (radio) radio.checked = true;
+
+        let targetInput;
+        if (picker.classList.contains("init-picker-frames")) {
+            targetInput = card.querySelector('input[accept="image/*"]');
+        } else {
+            targetInput = card.querySelector('input[type="file"]:not([accept*="image"])');
+        }
+        if (targetInput) targetInput.click();
+
+        updateInitUI();
+    });
+});
+
+
+document.getElementById("file-ppr").addEventListener("change", (e) => {
+    initPPRFile = e.target.files[0] || null;
+    document.getElementById("file-ppr-name").textContent =
+        initPPRFile ? initPPRFile.name : "Файл не выбран";
+    if (initPPRFile) {
+        resetInitExcept("ppr");
+        document.querySelector('input[name="init-source"][value="ppr"]').checked = true;
+    }
+    updateInitUI();
+});
+
+document.getElementById("file-csv").addEventListener("change", (e) => {
+    initCSVFile = e.target.files[0] || null;
+    document.getElementById("file-csv-name").textContent =
+        initCSVFile ? initCSVFile.name : "Файл не выбран";
+    if (initCSVFile) {
+        resetInitExcept("csv");
+        document.querySelector('input[name="init-source"][value="csv"]').checked = true;
+    }
+    updateInitUI();
+});
+
+document.getElementById("file-csv-frames").addEventListener("change", (e) => {
+    initCSVFramesFile = e.target.files[0] || null;
+    document.getElementById("file-csv-frames-name").textContent =
+        initCSVFramesFile ? initCSVFramesFile.name : "Файл не выбран";
+    if (initCSVFramesFile) {
+        resetInitExcept("csv+frames");
+        document.querySelector('input[name="init-source"][value="csv+frames"]').checked = true;
+    }
+    updateInitUI();
+});
+
+document.getElementById("file-frames").addEventListener("change", (e) => {
+    initFrames = Array.from(e.target.files);
+    document.getElementById("file-frames-name").textContent =
+        initFrames.length ? `Выбрано: ${initFrames.length}` : "Файлы не выбраны";
+    updateInitUI();
+});
+
+
+btnInitialize.addEventListener("click", async () => {
+    const val = document.querySelector('input[name="init-source"]:checked').value;
+
+    const fd = new FormData();
+    if (val === "ppr") {
+        fd.append("ppr_file", initPPRFile);
+    } else if (val === "csv") {
+        fd.append("calendar_file", initCSVFile);
+    } else if (val === "csv+frames") {
+        fd.append("calendar_file", initCSVFramesFile);
+        for (const f of initFrames) fd.append("frames", f);
+    }
+
+    btnInitialize.disabled = true;
+    setInitStatus("Инициализация (может занять минуту)...", "loading");
+
+    try {
+        await API.createDocument(siteId, fd);
+        setInitStatus("Готово", "success");
+        setTimeout(() => {
+            initSection.classList.add("hidden");
+            showMainSections();
+            loadProfile();
+            loadDocuments();
+            loadPPR();
+            loadAnalytics();
+        }, 500);
+    } catch (err) {
+        setInitStatus(`Ошибка: ${err.message}`, "error");
+        btnInitialize.disabled = false;
+    }
+});
+
+
+function setInitStatus(text, kind) {
+    initStatus.textContent = text;
+    initStatus.className = `create-status ${kind}`;
+}
+
+
+// ============================================================
+// Статус
+// ============================================================
+
+function renderStatusEmpty() {
+    const badge = document.getElementById("status-badge");
+    badge.textContent = "нет данных";
+    badge.className = "status-card-badge unknown";
+
+    const ring = document.getElementById("ring-fill");
+    if (ring) ring.style.strokeDashoffset = RING_CIRCUMFERENCE;
+
+    const wrap = document.getElementById("status-ring-wrap");
+    if (wrap) {
+        wrap.classList.remove("health-green", "health-warning", "health-alert", "health-unknown");
+        wrap.classList.add("health-unknown");
+    }
+
+    const rv = document.getElementById("ring-value");
+    const rc = document.getElementById("ring-caption");
+    if (rv) rv.textContent = "—";
+    if (rc) rc.textContent = "нет данных";
+
+    const bd = document.querySelector(".status-breakdown");
+    if (bd) bd.innerHTML = `<div class="breakdown-label">Этапы ещё не рассчитаны</div>`;
+
+    const meta = document.querySelector(".status-meta");
+    if (meta) meta.innerHTML = "";
+
+    const ip = document.querySelector(".status-inprogress");
+    if (ip) ip.classList.add("hidden");
+}
+
+
+function renderStatus(dashboard) {
+    const ps = dashboard.project_status;
+    const stages = dashboard.stages || [];
+    const health = (ps.global_health || "unknown").toLowerCase();
+
+    const badge = document.getElementById("status-badge");
+    badge.textContent = healthLabel(health);
+    badge.className = `status-card-badge ${mapHealthClass(health)}`;
+
+    const progress = clamp(ps.total_progress_percent ?? 0, 0, 100);
+    const ring = document.getElementById("ring-fill");
+    if (ring) ring.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress / 100);
+
+    const wrap = document.getElementById("status-ring-wrap");
+    if (wrap) {
+        wrap.classList.remove("health-green", "health-warning", "health-alert", "health-unknown");
+        wrap.classList.add(`health-${healthClassKey(health)}`);
+    }
+
+    const rv = document.getElementById("ring-value");
+    const rc = document.getElementById("ring-caption");
+    if (rv) rv.textContent = `${Math.round(progress)}%`;
+    if (rc) rc.textContent = "готовность";
+
+    const counts = { completed: 0, green: 0, warning: 0, red: 0, untracked: 0 };
+    for (const s of stages) {
+        const key = (s.status || "untracked").toLowerCase();
+        if (key in counts) counts[key]++;
+        else counts.untracked++;
+    }
+    const bd = document.querySelector(".status-breakdown");
+    if (bd) {
+        bd.innerHTML = `
+            ${breakdownRow("completed", "Завершено", counts.completed)}
+            ${breakdownRow("green", "В графике", counts.green)}
+            ${breakdownRow("warning", "Отстают", counts.warning)}
+            ${breakdownRow("red", "Критично", counts.red)}
+            ${breakdownRow("untracked", "Не отслеживается", counts.untracked)}
+        `;
+    }
+
+    const currentNames = (ps.current_stage_ids || [])
+        .map(id => stages.find(s => String(s.id) === String(id))?.name)
+        .filter(Boolean);
+
+    const meta = document.querySelector(".status-meta");
+    if (meta) {
+        meta.innerHTML = `
+            <div class="status-meta-row">
+                <span class="status-meta-label">Дата последнего наблюдения</span>
+                <span class="status-meta-value">${fmtDateTime(ps.last_observed_at)}</span>
+            </div>
+            <div class="status-meta-row">
+                <span class="status-meta-label">Данные рассчитаны на</span>
+                <span class="status-meta-value">${fmtDateTime(ps.analytics_as_of)}</span>
+            </div>
+        `;
+    }
+
+    const ip = document.querySelector(".status-inprogress");
+    const ipv = document.querySelector(".status-inprogress-value");
+    if (ip && ipv) {
+        if (currentNames.length) {
+            ip.classList.remove("hidden");
+            ipv.textContent = currentNames.join(" · ");
+        } else {
+            ip.classList.add("hidden");
+        }
+    }
+}
+
+
+function breakdownRow(cls, label, value) {
+    return `
+        <div class="breakdown-row">
+            <span class="breakdown-dot ${cls}"></span>
+            <span class="breakdown-label">${escapeHtml(label)}</span>
+            <span class="breakdown-value">${value}</span>
         </div>
     `;
 }
 
 
+function healthLabel(health) {
+    if (health === "green" || health === "completed") return "по графику";
+    if (health === "warning") return "отставание";
+    if (health === "red") return "критическое отставание";
+    return "нет данных";
+}
+
+
+function mapHealthClass(health) {
+    if (health === "green" || health === "completed") return "ok";
+    if (health === "warning") return "warning";
+    if (health === "red") return "alert";
+    return "unknown";
+}
+
+
+function healthClassKey(health) {
+    if (health === "green" || health === "completed") return "green";
+    if (health === "warning") return "warning";
+    if (health === "red") return "alert";
+    return "unknown";
+}
+
+
+function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+}
+
+
+function fmtDateTime(value) {
+    if (!value) return "—";
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return escapeHtml(value);
+
+    const pad = (n) => String(n).padStart(2, "0");
+    const date = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${date}, ${time}`;
+}
+
+
 // ============================================================
-// Профиль объекта
+// Алерты
+// ============================================================
+
+function renderAlerts(alerts) {
+    if (!alerts || !alerts.length) {
+        alertsSection.classList.add("hidden");
+        return;
+    }
+    alertsSection.classList.remove("hidden");
+    alertsList.innerHTML = alerts.map(a => `
+        <div class="alert-item alert-${escapeAttr(a.type)}">
+            <div class="alert-type">${escapeHtml(a.type)}</div>
+            <div class="alert-message">${escapeHtml(a.message)}</div>
+            ${a.starts_at ? `<div class="alert-time">${fmtDateTime(a.starts_at)} → ${fmtDateTime(a.ends_at || "")}</div>` : ""}
+        </div>
+    `).join("");
+}
+
+
+// ============================================================
+// Этапы
+// ============================================================
+
+function renderStages(stages) {
+    if (!stages || !stages.length) {
+        stagesSection.classList.add("hidden");
+        return;
+    }
+    stagesSection.classList.remove("hidden");
+    stagesList.innerHTML = stages.map(s => {
+        const progress = s.progress_percent != null ? `${s.progress_percent}%` : "—";
+        return `
+            <div class="stage-card stage-${escapeAttr(s.status)}">
+                <div class="stage-header">
+                    <span class="stage-name">${escapeHtml(s.name)}</span>
+                    <span class="status-badge ${stageBadgeClass(s.status)}">${escapeHtml(stageLabel(s.status))}</span>
+                </div>
+                <div class="stage-progress">${progress}</div>
+                <div class="stage-metrics">
+                    <div>План: ${s.metrics?.planned_hours ?? "—"}</div>
+                    <div>Факт: ${s.metrics?.fact_hours ?? "—"}</div>
+                    <div>Осталось: ${s.metrics?.remaining_hours ?? "—"}</div>
+                </div>
+                <div class="stage-insight">${escapeHtml(s.insight || "")}</div>
+            </div>
+        `;
+    }).join("");
+}
+
+
+function stageBadgeClass(status) {
+    if (status === "completed") return "ahead";
+    if (status === "green") return "on_track";
+    if (status === "warning") return "not_started";
+    if (status === "red") return "behind";
+    return "unknown";
+}
+
+
+function stageLabel(status) {
+    if (status === "completed") return "завершено";
+    if (status === "green") return "по графику";
+    if (status === "warning") return "отставание";
+    if (status === "red") return "критично";
+    return "нет данных";
+}
+
+
+// ============================================================
+// Нецелевая техника
+// ============================================================
+
+function renderUnplanned(items) {
+    if (!items || !items.length) {
+        unplannedSection.classList.add("hidden");
+        return;
+    }
+    unplannedSection.classList.remove("hidden");
+    unplannedList.innerHTML = items.map(u => `
+        <div class="unplanned-item">
+            <div class="unplanned-time">${fmtDateTime(u.time)}</div>
+            <div class="unplanned-name">${escapeHtml(u.name)}</div>
+            <div class="unplanned-hours">${u.machine_hours} маш.-ч</div>
+            <div class="unplanned-message">${escapeHtml(u.message)}</div>
+        </div>
+    `).join("");
+}
+
+
+// ============================================================
+// Профиль
 // ============================================================
 
 async function loadProfile() {
@@ -91,28 +528,9 @@ async function loadProfile() {
 
 
 function renderProfile(profile) {
-    // если null — берём дефолты ObjectProfile
-    const p = profile || {
-        site_length_m: null,
-        site_width_m: null,
-        building_length_m: null,
-        building_width_m: null,
-        floors: null,
-        floor_height_m: 3.0,
-        pit_depth_m: 0.0,
-        wall_thickness_m: 0.51,
-        slab_thickness_m: 0.2,
-        foundation_slab_thickness_m: 0.4,
-        prep_thickness_m: 0.1,
-        gravel_base_thickness_m: 0.2,
-        sand_base_thickness_m: 0.15,
-        pit_slope_coef: 1.15,
-        roof_slope_coef: 1.05,
-    };
-
-    const src = profile?.profile_source || "manual";
-    profileSourceBadge.textContent = src;
-    profileSourceBadge.className = `badge badge-${src}`;
+    const p = profile || {};
+    profileSourceBadge.textContent = "manual";
+    profileSourceBadge.className = "badge badge-manual";
 
     profileSection.innerHTML = `
         <div class="profile-grid">
@@ -121,7 +539,6 @@ function renderProfile(profile) {
                 ${profileInput("site_length_m", "Длина участка, м", p.site_length_m)}
                 ${profileInput("site_width_m", "Ширина участка, м", p.site_width_m)}
             </fieldset>
-
             <fieldset class="profile-group">
                 <legend>Здание</legend>
                 ${profileInput("building_length_m", "Длина здания, м", p.building_length_m)}
@@ -129,13 +546,11 @@ function renderProfile(profile) {
                 ${profileInput("floors", "Этажность", p.floors)}
                 ${profileInput("floor_height_m", "Высота этажа, м", p.floor_height_m)}
             </fieldset>
-
             <fieldset class="profile-group">
                 <legend>Котлован</legend>
-                ${profileInput("pit_depth_m", "Глубина котлована, м", p.pit_depth_m)}
+                ${profileInput("pit_depth_m", "Глубина, м", p.pit_depth_m)}
                 ${profileInput("pit_slope_coef", "Коэф. откосов", p.pit_slope_coef)}
             </fieldset>
-
             <fieldset class="profile-group">
                 <legend>Конструктив</legend>
                 ${profileInput("wall_thickness_m", "Толщина стен, м", p.wall_thickness_m)}
@@ -174,7 +589,7 @@ if (btnSaveProfile) {
     btnSaveProfile.addEventListener("click", async () => {
         const data = collectProfile();
         try {
-            await API.patchProfile(siteId, data);
+            await API.putProfile(siteId, data);
             await loadProfile();
             alert("Профиль сохранён");
         } catch (err) {
@@ -190,10 +605,17 @@ if (btnSaveProfile) {
 
 async function loadDocuments() {
     try {
-        const ppr = await API.getPPR(siteId);
-        renderDocuments(ppr);
+        const doc = await API.getDocument(siteId);
+        const [assets, operations] = await Promise.all([
+            API.listSourceAssets(siteId),
+            API.listOperations(siteId),
+        ]);
+        renderDocuments(doc, assets, operations);
     } catch (e) {
-        console.error("loadDocuments error:", e);
+        if (e.message.startsWith("HTTP 404")) {
+            renderDocuments(null);
+            return;
+        }
         documentsSection.innerHTML = `
             <div class="error-box">
                 <strong>Не удалось загрузить документы</strong>
@@ -204,65 +626,96 @@ async function loadDocuments() {
 }
 
 
-function renderDocuments(ppr) {
-    const items = [];
-
-    if (ppr.has_ppr_file) {
-        items.push({
-            kind: "ppr",
-            icon: "PDF",
-            name: "Проект производства работ (ППР)",
-            meta: "PDF-документ",
-            url: API.downloadPPRUrl(siteId),
-        });
-    }
-
-    if (ppr.has_calendar_file) {
-        items.push({
-            kind: "calendar",
-            icon: "CSV",
-            name: "Календарный план работ",
-            meta: "CSV-файл",
-            url: API.downloadCalendarUrl(siteId),
-        });
-    }
-
-    if (ppr.frames_count) {
-        items.push({
-            kind: "frames",
-            icon: "IMG",
-            name: "Кадры с площадки",
-            meta: `${ppr.frames_count} файлов`,
-            url: null,
-        });
-    }
-
-    if (!items.length) {
-        documentsSection.innerHTML = `
-            <div class="loading">Документы не загружены</div>
-        `;
+function renderDocuments(doc, assets = [], operations = []) {
+    if (!doc) {
+        documentsSection.innerHTML = `<div class="loading">Документ не загружен</div>`;
         return;
     }
-
-    documentsSection.innerHTML = items.map(item => `
-        <div class="document-item">
-            <div class="document-icon">${item.icon}</div>
-            <div class="document-info">
-                <div class="document-name">${escapeHtml(item.name)}</div>
-                <div class="document-meta">${escapeHtml(item.meta)}</div>
-            </div>
-            ${item.url
-                ? `<a href="${item.url}" class="btn document-download" download>Скачать</a>`
-                : `<span class="document-tag">на сервере</span>`
-            }
+    const latestOperation = operations[0];
+    const operationMarkup = latestOperation ? `
+        <div class="document-operation ${escapeAttr(latestOperation.status)}">
+            ${escapeHtml(operationLabel(latestOperation))}
         </div>
-    `).join("");
+    ` : "";
+    const sourceMarkup = assets.length ? assets.map(asset => `
+        <div class="document-source">
+            <span class="document-source-kind">${escapeHtml(sourceKindLabel(asset.kind))}</span>
+            <a href="${escapeAttr(asset.download_url)}" class="document-source-name">${escapeHtml(asset.filename)}</a>
+            <button type="button" class="btn-delete-source" data-source-asset-id="${asset.id}" title="Удалить исходник">×</button>
+        </div>
+    `).join("") : `<div class="document-sources-empty">Исходные файлы не сохранены</div>`;
+    documentsSection.innerHTML = `
+        <div class="document-item">
+            <div class="document-icon">ППР</div>
+            <div class="document-info">
+                <div class="document-name">${escapeHtml(doc.name)}</div>
+                <div class="document-meta">${escapeHtml(doc.document_type)} · ${doc.jobs?.length || 0} видов работ</div>
+            </div>
+        </div>
+        ${operationMarkup}
+        <div class="document-sources">${sourceMarkup}</div>
+    `;
+    documentsSection.querySelectorAll("[data-source-asset-id]").forEach(button => {
+        button.addEventListener("click", async () => {
+            if (!confirm("Удалить исходный файл? ППР останется без изменений.")) return;
+            try {
+                await API.deleteSourceAsset(siteId, button.dataset.sourceAssetId);
+                await loadDocuments();
+            } catch (err) {
+                alert(`Не удалось удалить исходник: ${err.message}`);
+            }
+        });
+    });
+}
+
+
+function sourceKindLabel(kind) {
+    return { ppr: "ППР", calendar: "календарь", context_frame: "кадр" }[kind] || kind;
+}
+
+
+function operationLabel(operation) {
+    const state = { queued: "в очереди", running: "выполняется", succeeded: "готово", failed: "ошибка" }[operation.status] || operation.status;
+    return `${operation.kind === "media_analysis" ? "Анализ" : "Обработка документа"}: ${state}${operation.message ? ` · ${operation.message}` : ""}`;
 }
 
 
 // ============================================================
-// Утилита — сортировка Job по дате начала
+// ППР
 // ============================================================
+
+async function loadPPR() {
+    try {
+        currentDocument = await API.getDocument(siteId);
+        pprSection.classList.remove("hidden");
+        sortJobs(currentDocument.jobs);
+        renderPPRSectionMeta(currentDocument);
+        renderPPR(currentDocument);
+    } catch (e) {
+        if (e.message.startsWith("HTTP 404")) {
+            pprSection.classList.add("hidden");
+            return;
+        }
+        pprContent.innerHTML = `
+            <div class="error-box">
+                <strong>Не удалось загрузить ППР</strong>
+                <code>${escapeHtml(e.message)}</code>
+            </div>
+        `;
+    }
+}
+
+
+function renderPPRSectionMeta(doc) {
+    if (!doc.jobs || !doc.jobs.length) {
+        pprSectionMeta.textContent = "ППР не инициализирован";
+        return;
+    }
+    const jobs = doc.jobs.length;
+    const tasks = doc.jobs.reduce((acc, j) => acc + (j.tasks?.length || 0), 0);
+    pprSectionMeta.textContent = `${jobs} видов работ · ${tasks} операций`;
+}
+
 
 function sortJobs(jobs) {
     if (!jobs) return;
@@ -274,44 +727,7 @@ function sortJobs(jobs) {
 }
 
 
-// ============================================================
-// ППР — загрузка и рендер
-// ============================================================
-
-async function loadPPR() {
-    try {
-        currentPPR = await API.getPPR(siteId);
-        sortJobs(currentPPR.jobs);
-        renderPPRSectionMeta(currentPPR);
-        renderPPR(currentPPR);
-    } catch (e) {
-        console.error("loadPPR error:", e);
-
-        pprSectionMeta.textContent = "";
-        pprContent.innerHTML = `
-            <div class="error-box">
-                <strong>Не удалось загрузить ППР</strong>
-                <code>${escapeHtml(e.message)}</code>
-            </div>
-        `;
-    }
-}
-
-
-function renderPPRSectionMeta(ppr) {
-    if (!ppr.jobs || !ppr.jobs.length) {
-        pprSectionMeta.textContent = "ППР не инициализирован";
-        return;
-    }
-
-    const jobs = ppr.jobs.length;
-    const tasks = ppr.jobs.reduce((acc, j) => acc + (j.tasks?.length || 0), 0);
-    pprSectionMeta.textContent = `${jobs} видов работ · ${tasks} операций`;
-}
-
-
-function renderPPR(ppr, preserveOpen = true) {
-    // сохраняем открытые аккордеоны
+function renderPPR(doc, preserveOpen = true) {
     const openJobs = new Set();
     const openTasks = new Set();
 
@@ -326,20 +742,13 @@ function renderPPR(ppr, preserveOpen = true) {
         });
     }
 
-    if (!ppr.jobs || !ppr.jobs.length) {
+    if (!doc.jobs || !doc.jobs.length) {
         pprContent.innerHTML = `<div class="loading">ППР не инициализирован</div>`;
         return;
     }
 
-    let html = "";
+    pprContent.innerHTML = doc.jobs.map((job, i) => renderJob(job, i)).join("");
 
-    ppr.jobs.forEach((job, jobIndex) => {
-        html += renderJob(job, jobIndex);
-    });
-
-    pprContent.innerHTML = html;
-
-    // восстанавливаем открытые
     if (preserveOpen) {
         pprContent.querySelectorAll(".job-accordion").forEach(el => {
             if (openJobs.has(parseInt(el.dataset.jobIndex))) el.classList.add("open");
@@ -360,7 +769,6 @@ function renderPPR(ppr, preserveOpen = true) {
 
 function renderJob(job, jobIndex) {
     const taskCount = (job.tasks || []).length;
-
     return `
         <div class="accordion job-accordion readonly" data-job-index="${jobIndex}">
             <div class="accordion-header" data-toggle>
@@ -394,7 +802,6 @@ function renderJob(job, jobIndex) {
 
 function renderTask(task, jobIndex, taskIndex) {
     const allocCount = (task.allocations || []).length;
-
     return `
         <div class="accordion task-accordion readonly" data-task-index="${taskIndex}">
             <div class="accordion-header" data-toggle>
@@ -468,23 +875,18 @@ function renderUnitOptions(currentUnit) {
 
 
 // ============================================================
-// Аккордеоны (Job / Task)
+// Аккордеоны / редактирование / CRUD
 // ============================================================
 
 function attachAccordionHandlers() {
     pprContent.querySelectorAll("[data-toggle]").forEach(header => {
         header.addEventListener("click", (e) => {
             if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "BUTTON") return;
-            const accordion = header.closest(".accordion");
-            accordion.classList.toggle("open");
+            header.closest(".accordion").classList.toggle("open");
         });
     });
 }
 
-
-// ============================================================
-// Режим редактирования
-// ============================================================
 
 function attachEditHandlers() {
     pprContent.querySelectorAll(".btn-edit-job").forEach(btn => {
@@ -493,7 +895,6 @@ function attachEditHandlers() {
             enterEditMode(btn.closest(".job-accordion"), "job");
         });
     });
-
     pprContent.querySelectorAll(".btn-edit-task").forEach(btn => {
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -505,11 +906,7 @@ function attachEditHandlers() {
 
 function enterEditMode(element, kind) {
     element.classList.remove("readonly");
-    element.querySelectorAll("input, select").forEach(input => {
-        input.disabled = false;
-    });
-
-    // гарантированно открыт
+    element.querySelectorAll("input, select").forEach(input => input.disabled = false);
     element.classList.add("open");
 
     const actions = element.querySelector(".accordion-actions");
@@ -533,11 +930,7 @@ function enterEditMode(element, kind) {
 
 function exitEditMode(element, kind) {
     element.classList.add("readonly");
-    element.querySelectorAll("input, select").forEach(input => {
-        input.disabled = true;
-    });
-
-    // оставляем открытым
+    element.querySelectorAll("input, select").forEach(input => input.disabled = true);
     element.classList.add("open");
 
     const actions = element.querySelector(".accordion-actions");
@@ -562,18 +955,15 @@ function exitEditMode(element, kind) {
 function cancelInline(element, kind) {
     if (kind === "job") {
         const jobIndex = parseInt(element.dataset.jobIndex);
-        const job = currentPPR.jobs[jobIndex];
-
+        const job = currentDocument.jobs[jobIndex];
         element.querySelector(".job-name").value = job.name || "";
         element.querySelector(".job-code").value = job.matched_catalog_code || "";
         setDateVal(element.querySelector(".job-start"), job.start_datetime);
         setDateVal(element.querySelector(".job-stop"), job.stop_datetime);
-
-    } else if (kind === "task") {
+    } else {
         const jobIndex = parseInt(element.closest(".job-accordion").dataset.jobIndex);
         const taskIndex = parseInt(element.dataset.taskIndex);
-        const task = currentPPR.jobs[jobIndex].tasks[taskIndex];
-
+        const task = currentDocument.jobs[jobIndex].tasks[taskIndex];
         element.querySelector(".task-name").value = task.name || "";
         element.querySelector(".task-volume").value = task.volume ?? "";
         element.querySelector(".task-unit").value = task.unit || "?";
@@ -581,9 +971,8 @@ function cancelInline(element, kind) {
         setDateVal(element.querySelector(".task-stop"), task.stop_datetime);
 
         element.querySelectorAll(".allocation-row").forEach(allocEl => {
-            const allocIndex = parseInt(allocEl.dataset.allocIndex);
-            const alloc = task.allocations[allocIndex];
-
+            const ai = parseInt(allocEl.dataset.allocIndex);
+            const alloc = task.allocations[ai];
             allocEl.querySelector(".alloc-name").value = alloc.resource_name || "";
             allocEl.querySelector(".alloc-unit").value = alloc.unit || "?";
             allocEl.querySelector(".alloc-qty").value = alloc.quantity ?? "";
@@ -591,7 +980,6 @@ function cancelInline(element, kind) {
             setDateVal(allocEl.querySelector(".alloc-stop"), alloc.stop_datetime);
         });
     }
-
     exitEditMode(element, kind);
 }
 
@@ -599,16 +987,13 @@ function cancelInline(element, kind) {
 async function saveInlineAndPersist(element, kind) {
     saveInline(element, kind);
     const ok = await persistPPR();
-    if (ok) {
-        renderPPRSectionMeta(currentPPR);
-    }
+    if (ok) renderPPRSectionMeta(currentDocument);
 }
 
 
 function saveInline(element, kind) {
     if (kind === "job") {
-        const jobIndex = parseInt(element.dataset.jobIndex);
-        collectJobFromDom(element, jobIndex);
+        collectJobFromDom(element, parseInt(element.dataset.jobIndex));
     } else {
         const jobIndex = parseInt(element.closest(".job-accordion").dataset.jobIndex);
         const taskIndex = parseInt(element.dataset.taskIndex);
@@ -619,13 +1004,13 @@ function saveInline(element, kind) {
     const meta = element.querySelectorAll(".accordion-meta");
 
     if (kind === "job") {
-        const job = currentPPR.jobs[parseInt(element.dataset.jobIndex)];
+        const job = currentDocument.jobs[parseInt(element.dataset.jobIndex)];
         title.textContent = job.name;
         meta[0].textContent = `${formatDate(job.start_datetime) || "—"} → ${formatDate(job.stop_datetime) || "—"}`;
     } else {
         const jobIndex = parseInt(element.closest(".job-accordion").dataset.jobIndex);
         const taskIndex = parseInt(element.dataset.taskIndex);
-        const task = currentPPR.jobs[jobIndex].tasks[taskIndex];
+        const task = currentDocument.jobs[jobIndex].tasks[taskIndex];
         title.textContent = task.name;
         meta[0].textContent = `${task.volume ?? "—"} ${task.unit || ""}`;
         meta[1].textContent = `${formatDate(task.start_datetime) || "—"} → ${formatDate(task.stop_datetime) || "—"}`;
@@ -633,15 +1018,10 @@ function saveInline(element, kind) {
 }
 
 
-// ============================================================
-// Сбор несохранённых правок из DOM в currentPPR
-// ============================================================
-
 function flushAllEdits() {
     pprContent.querySelectorAll(".accordion:not(.readonly)").forEach(accordion => {
         if (accordion.classList.contains("job-accordion")) {
-            const jobIndex = parseInt(accordion.dataset.jobIndex);
-            collectJobFromDom(accordion, jobIndex);
+            collectJobFromDom(accordion, parseInt(accordion.dataset.jobIndex));
         } else if (accordion.classList.contains("task-accordion")) {
             const jobIndex = parseInt(accordion.closest(".job-accordion").dataset.jobIndex);
             const taskIndex = parseInt(accordion.dataset.taskIndex);
@@ -652,28 +1032,25 @@ function flushAllEdits() {
 
 
 function collectJobFromDom(element, jobIndex) {
-    const job = currentPPR.jobs[jobIndex];
+    const job = currentDocument.jobs[jobIndex];
     if (!job) return;
-
     job.name = element.querySelector(".job-name").value;
     job.matched_catalog_code = element.querySelector(".job-code").value || null;
 
     let start = readDateInput(element.querySelector(".job-start"));
     let stop = readDateInput(element.querySelector(".job-stop"));
-
     if (start && stop && stop < start) {
         stop = start;
-        const stopEl = element.querySelector(".job-stop");
-        if (stopEl) stopEl.value = formatDateRu(start);
+        const el = element.querySelector(".job-stop");
+        if (el) el.value = formatDateRu(start);
     }
-
     job.start_datetime = start;
     job.stop_datetime = stop;
 }
 
 
 function collectTaskFromDom(element, jobIndex, taskIndex) {
-    const task = currentPPR.jobs[jobIndex]?.tasks[taskIndex];
+    const task = currentDocument.jobs[jobIndex]?.tasks[taskIndex];
     if (!task) return;
 
     task.name = element.querySelector(".task-name").value;
@@ -682,52 +1059,41 @@ function collectTaskFromDom(element, jobIndex, taskIndex) {
 
     let tStart = readDateInput(element.querySelector(".task-start"));
     let tStop = readDateInput(element.querySelector(".task-stop"));
-
     if (tStart && tStop && tStop < tStart) {
         tStop = tStart;
-        const stopEl = element.querySelector(".task-stop");
-        if (stopEl) stopEl.value = formatDateRu(tStart);
+        const el = element.querySelector(".task-stop");
+        if (el) el.value = formatDateRu(tStart);
     }
-
     task.start_datetime = tStart;
     task.stop_datetime = tStop;
 
     element.querySelectorAll(".allocation-row").forEach(allocEl => {
-        const allocIndex = parseInt(allocEl.dataset.allocIndex);
-        const alloc = task.allocations[allocIndex];
+        const ai = parseInt(allocEl.dataset.allocIndex);
+        const alloc = task.allocations[ai];
         if (!alloc) return;
-
         alloc.resource_name = allocEl.querySelector(".alloc-name").value;
         alloc.unit = allocEl.querySelector(".alloc-unit").value;
         alloc.quantity = parseFloat(allocEl.querySelector(".alloc-qty").value) || null;
 
         let aStart = readDateInput(allocEl.querySelector(".alloc-start"));
         let aStop = readDateInput(allocEl.querySelector(".alloc-stop"));
-
         if (aStart && aStop && aStop < aStart) {
             aStop = aStart;
-            const stopEl = allocEl.querySelector(".alloc-stop");
-            if (stopEl) stopEl.value = formatDateRu(aStart);
+            const el = allocEl.querySelector(".alloc-stop");
+            if (el) el.value = formatDateRu(aStart);
         }
-
         alloc.start_datetime = aStart;
         alloc.stop_datetime = aStop;
     });
 }
 
 
-// ============================================================
-// Enter → сохранить inline
-// ============================================================
-
 pprContent.addEventListener("keydown", async (e) => {
     if (e.key !== "Enter") return;
     const target = e.target;
     if (target.tagName !== "INPUT") return;
-
     const accordion = target.closest(".accordion");
     if (!accordion || accordion.classList.contains("readonly")) return;
-
     e.preventDefault();
     const kind = accordion.classList.contains("job-accordion") ? "job" : "task";
     await saveInlineAndPersist(accordion, kind);
@@ -735,18 +1101,11 @@ pprContent.addEventListener("keydown", async (e) => {
 });
 
 
-// ============================================================
-// Маска для дат дд.мм.гггг
-// ============================================================
-
 pprContent.addEventListener("input", (e) => {
     const el = e.target;
-    if (!el.classList.contains("date-input")) return;
-    if (el.disabled) return;
-
+    if (!el.classList.contains("date-input") || el.disabled) return;
     let v = el.value.replace(/\D/g, "");
     if (v.length > 8) v = v.slice(0, 8);
-
     let out = "";
     if (v.length > 0) out += v.slice(0, 2);
     if (v.length > 2) out += "." + v.slice(2, 4);
@@ -755,10 +1114,6 @@ pprContent.addEventListener("input", (e) => {
 });
 
 
-// ============================================================
-// CRUD — удаление
-// ============================================================
-
 function attachDeleteHandlers() {
     pprContent.querySelectorAll(".btn-delete-job").forEach(btn => {
         btn.addEventListener("click", (e) => {
@@ -766,14 +1121,12 @@ function attachDeleteHandlers() {
             handleDelete(btn.closest(".job-accordion"), "job");
         });
     });
-
     pprContent.querySelectorAll(".btn-delete-task").forEach(btn => {
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
             handleDelete(btn.closest(".task-accordion"), "task");
         });
     });
-
     pprContent.querySelectorAll(".btn-delete-alloc").forEach(btn => {
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -785,55 +1138,52 @@ function attachDeleteHandlers() {
 
 async function handleDelete(element, kind) {
     if (!confirm("Удалить?")) return;
-
     flushAllEdits();
 
     if (kind === "job") {
-        const jobIndex = parseInt(element.dataset.jobIndex);
-        currentPPR.jobs.splice(jobIndex, 1);
-
+        currentDocument.jobs.splice(parseInt(element.dataset.jobIndex), 1);
     } else if (kind === "task") {
-        const jobIndex = parseInt(element.closest(".job-accordion").dataset.jobIndex);
-        const taskIndex = parseInt(element.dataset.taskIndex);
-        currentPPR.jobs[jobIndex].tasks.splice(taskIndex, 1);
-
-    } else if (kind === "alloc") {
-        const jobIndex = parseInt(element.closest(".job-accordion").dataset.jobIndex);
-        const taskIndex = parseInt(element.closest(".task-accordion").dataset.taskIndex);
-        const allocIndex = parseInt(element.dataset.allocIndex);
-        currentPPR.jobs[jobIndex].tasks[taskIndex].allocations.splice(allocIndex, 1);
+        const ji = parseInt(element.closest(".job-accordion").dataset.jobIndex);
+        const ti = parseInt(element.dataset.taskIndex);
+        currentDocument.jobs[ji].tasks.splice(ti, 1);
+    } else {
+        const ji = parseInt(element.closest(".job-accordion").dataset.jobIndex);
+        const ti = parseInt(element.closest(".task-accordion").dataset.taskIndex);
+        const ai = parseInt(element.dataset.allocIndex);
+        currentDocument.jobs[ji].tasks[ti].allocations.splice(ai, 1);
     }
 
     const ok = await persistPPR();
     if (ok) {
-        renderPPR(currentPPR);
-        renderPPRSectionMeta(currentPPR);
+        renderPPR(currentDocument);
+        renderPPRSectionMeta(currentDocument);
     }
 }
 
 
-// ============================================================
-// CRUD — добавление
-// ============================================================
+function isoDay(d) {
+    return d.toISOString().slice(0, 10) + "T00:00:00";
+}
+
 
 function attachAddHandlers() {
     const btnAddJob = document.getElementById("btn-add-job");
     if (btnAddJob) {
         btnAddJob.addEventListener("click", async () => {
             flushAllEdits();
-
-            currentPPR.jobs.push({
+            const today = new Date();
+            const week = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
+            currentDocument.jobs.push({
                 name: "Новый вид работ",
                 matched_catalog_code: null,
-                start_datetime: null,
-                stop_datetime: null,
+                start_datetime: isoDay(today),
+                stop_datetime: isoDay(week),
                 tasks: [],
             });
-
             const ok = await persistPPR();
             if (ok) {
-                renderPPR(currentPPR);
-                renderPPRSectionMeta(currentPPR);
+                renderPPR(currentDocument);
+                renderPPRSectionMeta(currentDocument);
             }
         });
     }
@@ -842,23 +1192,20 @@ function attachAddHandlers() {
         btn.addEventListener("click", async (e) => {
             e.stopPropagation();
             flushAllEdits();
-
-            const jobEl = btn.closest(".job-accordion");
-            const jobIndex = parseInt(jobEl.dataset.jobIndex);
-
-            currentPPR.jobs[jobIndex].tasks.push({
+            const jobIndex = parseInt(btn.closest(".job-accordion").dataset.jobIndex);
+            const job = currentDocument.jobs[jobIndex];
+            job.tasks.push({
                 name: "Новая операция",
                 unit: "м³",
                 volume: null,
-                start_datetime: null,
-                stop_datetime: null,
+                start_datetime: job.start_datetime,
+                stop_datetime: job.stop_datetime,
                 allocations: [],
             });
-
             const ok = await persistPPR();
             if (ok) {
-                renderPPR(currentPPR);
-                renderPPRSectionMeta(currentPPR);
+                renderPPR(currentDocument);
+                renderPPRSectionMeta(currentDocument);
             }
         });
     });
@@ -867,38 +1214,31 @@ function attachAddHandlers() {
         btn.addEventListener("click", async (e) => {
             e.stopPropagation();
             flushAllEdits();
-
             const taskEl = btn.closest(".task-accordion");
-            const jobEl = taskEl.closest(".job-accordion");
-            const jobIndex = parseInt(jobEl.dataset.jobIndex);
-            const taskIndex = parseInt(taskEl.dataset.taskIndex);
-
-            currentPPR.jobs[jobIndex].tasks[taskIndex].allocations.push({
+            const ji = parseInt(taskEl.closest(".job-accordion").dataset.jobIndex);
+            const ti = parseInt(taskEl.dataset.taskIndex);
+            const task = currentDocument.jobs[ji].tasks[ti];
+            task.allocations.push({
                 resource_name: "Новый ресурс",
                 resource_kind: "machinery",
                 quantity: null,
                 unit: "маш.-час",
-                start_datetime: null,
-                stop_datetime: null,
+                start_datetime: task.start_datetime,
+                stop_datetime: task.stop_datetime,
             });
-
             const ok = await persistPPR();
             if (ok) {
-                renderPPR(currentPPR);
-                renderPPRSectionMeta(currentPPR);
+                renderPPR(currentDocument);
+                renderPPRSectionMeta(currentDocument);
             }
         });
     });
 }
 
 
-// ============================================================
-// persistPPR
-// ============================================================
-
 async function persistPPR() {
     try {
-        await API.updatePPR(siteId, { jobs: currentPPR.jobs });
+        await API.updateDocument(siteId, { jobs: currentDocument.jobs });
         return true;
     } catch (err) {
         alert(`Ошибка сохранения: ${err.message}`);
@@ -908,7 +1248,7 @@ async function persistPPR() {
 
 
 // ============================================================
-// ППР-секция — аккордеон
+// ППР-аккордеон
 // ============================================================
 
 if (pprSectionHeader) {
@@ -919,7 +1259,7 @@ if (pprSectionHeader) {
 
 
 // ============================================================
-// Анализ — загрузка файлов + запуск
+// Анализ
 // ============================================================
 
 if (fileAnalysis) {
@@ -929,7 +1269,6 @@ if (fileAnalysis) {
     });
 }
 
-
 if (analysisDrop) {
     ["dragenter", "dragover"].forEach(evt => {
         analysisDrop.addEventListener(evt, (e) => {
@@ -937,14 +1276,12 @@ if (analysisDrop) {
             analysisDrop.classList.add("dragover");
         });
     });
-
     ["dragleave", "drop"].forEach(evt => {
         analysisDrop.addEventListener(evt, (e) => {
             e.preventDefault();
             analysisDrop.classList.remove("dragover");
         });
     });
-
     analysisDrop.addEventListener("drop", (e) => {
         const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
         if (files.length) {
@@ -969,13 +1306,16 @@ function updateAnalysisHint() {
 if (btnAnalyze) {
     btnAnalyze.addEventListener("click", async () => {
         if (!selectedAnalysisFiles.length) return;
-
         btnAnalyze.disabled = true;
         analysisResult.innerHTML = `<div class="loading">Анализ</div>`;
-
         try {
-            const result = await API.analyzeFrames(siteId, selectedAnalysisFiles);
-            renderAnalysis(result);
+            const dashboard = await API.analyzeFrames(siteId, selectedAnalysisFiles);
+            renderStatus(dashboard);
+            renderAlerts(dashboard.project_alerts);
+            renderStages(dashboard.stages);
+            renderUnplanned(dashboard.unplanned_resources_log);
+            analysisResult.innerHTML = "";
+            loadDocuments();
         } catch (err) {
             analysisResult.innerHTML = `<div class="loading">Ошибка: ${escapeHtml(err.message)}</div>`;
         } finally {
@@ -985,40 +1325,17 @@ if (btnAnalyze) {
 }
 
 
-function renderAnalysis(result) {
-    if (!result.statuses.length) {
-        analysisResult.innerHTML = `<div class="loading">Нет данных для анализа</div>`;
-        return;
-    }
-
-    analysisResult.innerHTML = result.statuses.map(s => `
-        <div class="analysis-item ${s.status}">
-            <div>${escapeHtml(s.job_name)}</div>
-            <div><span class="status-badge ${s.status}">${s.status}</span></div>
-            <div>${escapeHtml(s.comment || "")}</div>
-        </div>
-    `).join("");
-}
-
-
 // ============================================================
-// Кнопки развернуть/свернуть ППР
+// Развернуть / свернуть
 // ============================================================
 
-const btnExpandAll = document.getElementById("btn-expand-all");
-const btnCollapseAll = document.getElementById("btn-collapse-all");
+document.getElementById("btn-expand-all")?.addEventListener("click", () => {
+    pprContent.querySelectorAll(".accordion").forEach(el => el.classList.add("open"));
+});
 
-if (btnExpandAll) {
-    btnExpandAll.addEventListener("click", () => {
-        pprContent.querySelectorAll(".accordion").forEach(el => el.classList.add("open"));
-    });
-}
-
-if (btnCollapseAll) {
-    btnCollapseAll.addEventListener("click", () => {
-        pprContent.querySelectorAll(".accordion").forEach(el => el.classList.remove("open"));
-    });
-}
+document.getElementById("btn-collapse-all")?.addEventListener("click", () => {
+    pprContent.querySelectorAll(".accordion").forEach(el => el.classList.remove("open"));
+});
 
 
 // ============================================================
@@ -1029,34 +1346,19 @@ function openDrawer() {
     drawer.classList.remove("hidden");
     drawerOverlay.classList.remove("hidden");
 }
-
 function closeDrawer() {
     drawer.classList.add("hidden");
     drawerOverlay.classList.add("hidden");
 }
 
-if (btnSettings) {
-    btnSettings.addEventListener("click", openDrawer);
-}
-
-if (btnDrawerClose) {
-    btnDrawerClose.addEventListener("click", closeDrawer);
-}
-
-if (drawerOverlay) {
-    drawerOverlay.addEventListener("click", closeDrawer);
-}
+btnSettings?.addEventListener("click", openDrawer);
+btnDrawerClose?.addEventListener("click", closeDrawer);
+drawerOverlay?.addEventListener("click", closeDrawer);
 
 document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !drawer.classList.contains("hidden")) {
-        closeDrawer();
-    }
+    if (e.key === "Escape" && !drawer.classList.contains("hidden")) closeDrawer();
 });
 
-
-// ============================================================
-// Аккордеоны в drawer
-// ============================================================
 
 function attachDrawerAccordions() {
     drawer.querySelectorAll("[data-toggle]").forEach(header => {
@@ -1081,41 +1383,31 @@ function formatDateRu(value) {
     return `${day}.${m}.${y}`;
 }
 
-
 function parseDateRu(value) {
     if (!value) return null;
     const m = value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
     if (!m) return null;
-
     const day = parseInt(m[1], 10);
     const month = parseInt(m[2], 10);
     const year = parseInt(m[3], 10);
-
     if (month < 1 || month > 12) return null;
     if (day < 1 || day > 31) return null;
     if (year < 1900 || year > 2100) return null;
-
     const d = new Date(year, month - 1, day);
-    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
-        return null;
-    }
-
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
     const dd = String(day).padStart(2, "0");
     const mm = String(month).padStart(2, "0");
     return `${year}-${mm}-${dd}T00:00:00`;
 }
-
 
 function readDateInput(el) {
     if (!el || !el.value) return null;
     return parseDateRu(el.value);
 }
 
-
 function setDateVal(el, value) {
     if (el) el.value = formatDateRu(value);
 }
-
 
 function formatDate(value) {
     return formatDateRu(value);
@@ -1133,7 +1425,6 @@ function escapeHtml(str) {
         .replace(/>/g, "&gt;");
 }
 
-
 function escapeAttr(str) {
     return escapeHtml(str).replace(/"/g, "&quot;");
 }
@@ -1143,9 +1434,26 @@ function escapeAttr(str) {
 // Запуск
 // ============================================================
 
-loadSite();
-renderStatus();
-loadProfile();
-loadPPR();
-loadDocuments();
-attachDrawerAccordions();
+async function bootstrap() {
+    await loadSite();
+    attachDrawerAccordions();
+
+    try {
+        await API.getDocument(siteId);
+        initSection.classList.add("hidden");
+        showMainSections();
+        loadProfile();
+        loadDocuments();
+        loadPPR();
+        loadAnalytics();
+    } catch (e) {
+        if (e.message.startsWith("HTTP 404")) {
+            initSection.classList.remove("hidden");
+            hideMainSections();
+        } else {
+            console.error("bootstrap error:", e);
+        }
+    }
+}
+
+bootstrap();

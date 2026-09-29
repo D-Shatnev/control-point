@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-ai==2.49.0",
     "pymorphy3==2.0.6",
     "pymupdf==1.28.2",
+    "python-dateutil==2.9.0.post0",
     "python-dotenv>=1.1.0",
     "qdrant-client==1.15.1",
     "requests>=2.32.0",
@@ -25,6 +26,7 @@ dependencies = [
     "uvicorn==0.38.0",
     "numpy>=2.5.3",
     "opencv-python>=5.0.0.93",
+    "python-calamine>=0.8.2",
 ]
 
 [project.readme]

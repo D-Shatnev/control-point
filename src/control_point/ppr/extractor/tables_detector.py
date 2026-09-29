@@ -2,6 +2,7 @@
 
 import io
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 import pymupdf
@@ -21,8 +22,8 @@ DEFAULT_DPI = 200
 class TableClassifier:
     """Wrap the trained table-page classification model."""
 
-    def __init__(self, model_path: str | Path, image_size: int = IMAGE_SIZE):
-        self.device = torch.device(get_tables_detector_device())
+    def __init__(self, model_path: str | Path, image_size: int = IMAGE_SIZE, device: str | None = None):
+        self.device = torch.device(device or get_tables_detector_device())
         checkpoint = torch.load(model_path, map_location=self.device)
         self.classes = checkpoint["classes"]
         self.image_size = checkpoint.get("image_size", image_size)
@@ -63,6 +64,12 @@ class TableClassifier:
         return has_table, confidence
 
 
+@lru_cache(maxsize=4)
+def get_table_classifier(model_path: str, device: str) -> TableClassifier:
+    """Return a process-reused classifier keyed by immutable runtime settings."""
+    return TableClassifier(model_path, device=device)
+
+
 def _render_page(doc: pymupdf.Document, page_num: int, dpi: int) -> bytes:
     """Render a zero-based PDF page as PNG bytes."""
     page = doc[page_num]
@@ -86,7 +93,7 @@ def detect_tables_in_pdf(
     if not pdf_path.exists():
         raise FileNotFoundError(f"PDF document was not found: {pdf_path}")
 
-    clf = TableClassifier(model_path)
+    clf = get_table_classifier(str(model_path.resolve()), get_tables_detector_device())
 
     result: dict[int, bool] = {}
 

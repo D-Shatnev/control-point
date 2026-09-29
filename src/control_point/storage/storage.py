@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
-from datetime import date, datetime, time
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from control_point.storage.database import Database
 from control_point.storage.models import (
@@ -15,11 +16,18 @@ from control_point.storage.models import (
     FactDetection,
     FactDetectionInput,
     FactWithDetections,
+    OperationKind,
+    OperationStatus,
     Project,
+    ProjectDocument,
+    ProjectOperation,
     ProjectStage,
+    SourceAsset,
+    SourceAssetKind,
     StageEquipmentHours,
     StageWithEquipmentHours,
     StoredImage,
+    StoredSourceAsset,
     WorkingHours,
 )
 
@@ -48,6 +56,8 @@ class ControlPointStorage:
         address: str,
         working_hours: WorkingHours | None = None,
         context_json: str = "{}",
+        *,
+        timezone: str = "Europe/Moscow",
     ) -> Project:
         """Create and return a project.
 
@@ -55,6 +65,7 @@ class ControlPointStorage:
             name: Non-empty project name.
             address: Non-empty project address.
             working_hours: Daily working interval; omitted means round-the-clock.
+            timezone: Valid IANA timezone used to interpret project-local facts.
             context_json: JSON-encoded structured project context.
 
         Returns:
@@ -62,19 +73,21 @@ class ControlPointStorage:
         """
         self._validate_non_empty(name, "name")
         self._validate_non_empty(address, "address")
+        self._validate_timezone(timezone)
         self._validate_json(context_json, "context_json")
         hours = working_hours or WorkingHours()
         with self._database.connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO projects (name, address, working_day_start, working_day_end, context_json)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO projects (name, address, working_day_start, working_day_end, timezone, context_json)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
                     address,
                     self._format_time(hours.start),
                     self._format_time(hours.end),
+                    timezone,
                     context_json,
                 ),
             )
@@ -128,6 +141,7 @@ class ControlPointStorage:
             name=current.name if name is None else name,
             address=current.address if address is None else address,
             working_hours=current.working_hours if working_hours is None else working_hours,
+            timezone=current.timezone,
             context_json=current.context_json if context_json is None else context_json,
             created_at=current.created_at,
         )
@@ -195,8 +209,7 @@ class ControlPointStorage:
                 "SELECT * FROM context_images WHERE project_id = ? ORDER BY id", (project_id,)
             ).fetchall()
         return [
-            ContextImage(row["id"], project_id, StoredImage(row["media_type"], bytes(row["content"])))
-            for row in rows
+            ContextImage(row["id"], project_id, StoredImage(row["media_type"], bytes(row["content"]))) for row in rows
         ]
 
     def delete_context_image(self, image_id: int) -> None:
@@ -298,6 +311,270 @@ class ControlPointStorage:
         """
         self._delete_by_id("project_stages", stage_id, "stage")
 
+    def has_project_document(self, project_id: int) -> bool:
+        """Return whether a project has an attached source document.
+
+        Raises:
+            KeyError: If the project does not exist.
+        """
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            return (
+                connection.execute("SELECT 1 FROM project_documents WHERE project_id = ?", (project_id,)).fetchone()
+                is not None
+            )
+
+    def get_project_document(self, project_id: int) -> ProjectDocument | None:
+        """Return the source document attached to a project, if present.
+
+        Raises:
+            KeyError: If the project does not exist.
+        """
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            row = connection.execute("SELECT * FROM project_documents WHERE project_id = ?", (project_id,)).fetchone()
+        return None if row is None else self._document_from_row(row)
+
+    def create_project_document_with_stages(
+        self,
+        project_id: int,
+        name: str,
+        document_type: str,
+        jobs: str,
+        drafts: Sequence[tuple[str, date, date, dict[str, float]]],
+    ) -> ProjectDocument:
+        """Create a document and replace the project's derived stage baseline.
+
+        Raises:
+            KeyError: If the project does not exist.
+            ValueError: If document or stage data is invalid.
+        """
+        self._validate_non_empty(name, "name")
+        self._validate_non_empty(document_type, "document_type")
+        self._validate_json(jobs, "jobs")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            cursor = connection.execute(
+                """
+                INSERT INTO project_documents (project_id, name, document_type, jobs)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, document_type, jobs),
+            )
+            self._insert_stage_drafts(connection, project_id, drafts)
+        return ProjectDocument(int(cursor.lastrowid), project_id, name, document_type, jobs)
+
+    def update_project_document_with_stages(
+        self,
+        project_id: int,
+        jobs: str,
+        drafts: Sequence[tuple[str, date, date, dict[str, float]]],
+    ) -> ProjectDocument | None:
+        """Update document jobs and rebuild their derived project stages.
+
+        Returns ``None`` if the project has no document.
+        """
+        self._validate_json(jobs, "jobs")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            cursor = connection.execute(
+                "UPDATE project_documents SET jobs = ? WHERE project_id = ?", (jobs, project_id)
+            )
+            if cursor.rowcount == 0:
+                return None
+            connection.execute("DELETE FROM project_stages WHERE project_id = ?", (project_id,))
+            self._insert_stage_drafts(connection, project_id, drafts)
+            row = self._get_row(
+                connection,
+                "SELECT * FROM project_documents WHERE project_id = ?",
+                (project_id,),
+                "project document",
+            )
+        return self._document_from_row(row)
+
+    # ---------- source assets and operations ----------
+
+    def create_source_asset(
+        self,
+        project_id: int,
+        *,
+        kind: SourceAssetKind,
+        filename: str,
+        media_type: str,
+        content: bytes,
+        document_id: int | None = None,
+    ) -> SourceAsset:
+        """Persist one original document input and return its metadata."""
+        self._validate_non_empty(filename, "filename")
+        self._validate_non_empty(media_type, "media_type")
+        if not content:
+            raise ValueError("content must not be empty")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            cursor = connection.execute(
+                """
+                INSERT INTO source_assets (project_id, document_id, kind, filename, media_type, content)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (project_id, document_id, kind.value, filename, media_type, content),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM source_assets WHERE id = ?", (cursor.lastrowid,), "source asset"
+            )
+        return self._source_asset_from_row(row)
+
+    def attach_source_assets_to_document(
+        self, project_id: int, document_id: int, asset_ids: Sequence[int]
+    ) -> list[SourceAsset]:
+        """Associate project-owned source assets with a newly created document."""
+        with self._database.connection() as connection:
+            self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            for asset_id in asset_ids:
+                row = self._get_row(
+                    connection, "SELECT project_id FROM source_assets WHERE id = ?", (asset_id,), "source asset"
+                )
+                if row["project_id"] != project_id:
+                    raise KeyError("source asset does not belong to project")
+            connection.executemany(
+                "UPDATE source_assets SET document_id = ? WHERE id = ?",
+                ((document_id, asset_id) for asset_id in asset_ids),
+            )
+            rows = connection.execute(
+                "SELECT * FROM source_assets WHERE document_id = ? ORDER BY id", (document_id,)
+            ).fetchall()
+        return [self._source_asset_from_row(row) for row in rows]
+
+    def list_source_assets(self, project_id: int) -> list[SourceAsset]:
+        """List original sources for one project in upload order."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            rows = connection.execute(
+                "SELECT * FROM source_assets WHERE project_id = ? ORDER BY id", (project_id,)
+            ).fetchall()
+        return [self._source_asset_from_row(row) for row in rows]
+
+    def get_source_asset(self, asset_id: int) -> StoredSourceAsset:
+        """Return one source asset including its original binary content."""
+        with self._database.connection() as connection:
+            row = self._get_row(connection, "SELECT * FROM source_assets WHERE id = ?", (asset_id,), "source asset")
+        return StoredSourceAsset(asset=self._source_asset_from_row(row), content=row["content"])
+
+    def delete_source_asset(self, asset_id: int) -> None:
+        """Delete one retained original source without changing its document."""
+        self._delete_by_id("source_assets", asset_id, "source asset")
+
+    def create_project_operation(
+        self,
+        project_id: int,
+        *,
+        kind: OperationKind,
+        status: OperationStatus = OperationStatus.QUEUED,
+        message: str | None = None,
+        document_id: int | None = None,
+    ) -> ProjectOperation:
+        """Create a durable project-workflow status record."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            cursor = connection.execute(
+                """
+                INSERT INTO project_operations (project_id, document_id, kind, status, message)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (project_id, document_id, kind.value, status.value, message),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (cursor.lastrowid,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def update_project_operation(
+        self,
+        operation_id: int,
+        *,
+        status: OperationStatus,
+        message: str | None = None,
+        document_id: int | None = None,
+    ) -> ProjectOperation:
+        """Transition a workflow operation and record its timestamps."""
+        with self._database.connection() as connection:
+            current = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, current["project_id"], document_id)
+            started_at = "datetime('now')" if status is OperationStatus.RUNNING else "started_at"
+            finished_at = (
+                "datetime('now')" if status in {OperationStatus.SUCCEEDED, OperationStatus.FAILED} else "finished_at"
+            )
+            connection.execute(
+                f"""
+                UPDATE project_operations
+                SET status = ?, message = ?, document_id = COALESCE(?, document_id),
+                    started_at = {started_at}, finished_at = {finished_at}
+                WHERE id = ?
+                """,
+                (status.value, message, document_id, operation_id),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def get_project_operation(self, operation_id: int) -> ProjectOperation:
+        """Return one project workflow operation."""
+        with self._database.connection() as connection:
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def list_project_operations(self, project_id: int) -> list[ProjectOperation]:
+        """List a project's workflow operations, newest first."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            rows = connection.execute(
+                "SELECT * FROM project_operations WHERE project_id = ? ORDER BY id DESC", (project_id,)
+            ).fetchall()
+        return [self._operation_from_row(row) for row in rows]
+
+    def update_project_profile(
+        self,
+        project_id: int,
+        context_json: str,
+        recalculate_jobs: Callable[
+            [str, str, str], tuple[str, Sequence[tuple[str, date, date, dict[str, float]]]] | None
+        ],
+    ) -> Project:
+        """Update project context and optionally regenerate partial-document stages.
+
+        ``recalculate_jobs`` receives jobs JSON, context JSON, and document type.
+        It may return updated jobs JSON and stage drafts, or ``None`` to leave a
+        document unchanged.
+        """
+        self._validate_json(context_json, "context_json")
+        with self._database.connection() as connection:
+            project_row = self._get_row(connection, "SELECT * FROM projects WHERE id = ?", (project_id,), "project")
+            document_row = connection.execute(
+                "SELECT * FROM project_documents WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            connection.execute("UPDATE projects SET context_json = ? WHERE id = ?", (context_json, project_id))
+            if document_row is not None:
+                recalculated = recalculate_jobs(document_row["jobs"], context_json, document_row["document_type"])
+                if recalculated is not None:
+                    jobs, drafts = recalculated
+                    self._validate_json(jobs, "jobs")
+                    connection.execute("UPDATE project_documents SET jobs = ? WHERE project_id = ?", (jobs, project_id))
+                    connection.execute("DELETE FROM project_stages WHERE project_id = ?", (project_id,))
+                    self._insert_stage_drafts(connection, project_id, drafts)
+            project_row = self._get_row(
+                connection, "SELECT * FROM projects WHERE id = ?", (project_row["id"],), "project"
+            )
+        return self._project_from_row(project_row)
+
     def set_stage_equipment_hours(
         self, stage_id: int, equipment_name: str, machine_hours: float
     ) -> StageEquipmentHours:
@@ -398,10 +675,7 @@ class ControlPointStorage:
                 INSERT INTO fact_detections (fact_id, equipment_name, x_min, y_min, x_max, y_max)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                [
-                    (fact_id, detection.equipment_name, *detection.bbox)
-                    for detection in detections
-                ],
+                [(fact_id, detection.equipment_name, *detection.bbox) for detection in detections],
             )
         return Fact(fact_id, project_id, captured_at)
 
@@ -427,9 +701,7 @@ class ControlPointStorage:
             KeyError: If the fact does not exist.
         """
         with self._database.connection() as connection:
-            row = self._get_row(
-                connection, "SELECT media_type, image FROM facts WHERE id = ?", (fact_id,), "fact"
-            )
+            row = self._get_row(connection, "SELECT media_type, image FROM facts WHERE id = ?", (fact_id,), "fact")
         return StoredImage(row["media_type"], bytes(row["image"]))
 
     def list_facts(
@@ -462,8 +734,7 @@ class ControlPointStorage:
             conditions.append("captured_at <= ?")
             values.append(captured_to.isoformat())
         query = (
-            f"SELECT id, project_id, captured_at FROM facts "
-            f"WHERE {' AND '.join(conditions)} ORDER BY captured_at, id"
+            f"SELECT id, project_id, captured_at FROM facts WHERE {' AND '.join(conditions)} ORDER BY captured_at, id"
         )
         with self._database.connection() as connection:
             self._ensure_exists(connection, "projects", project_id, "project")
@@ -505,6 +776,36 @@ class ControlPointStorage:
             ).fetchall()
         return [self._detection_from_row(row) for row in rows]
 
+    @classmethod
+    def _insert_stage_drafts(
+        cls,
+        connection: sqlite3.Connection,
+        project_id: int,
+        drafts: Sequence[tuple[str, date, date, dict[str, float]]],
+    ) -> None:
+        """Insert validated stages and their equipment requirements atomically."""
+        for name, start_date, end_date, equipment_hours in drafts:
+            cls._validate_stage_values(name, start_date, end_date)
+            cursor = connection.execute(
+                """
+                INSERT INTO project_stages (project_id, name, planned_start_date, planned_end_date)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, start_date.isoformat(), end_date.isoformat()),
+            )
+            stage_id = int(cursor.lastrowid)
+            for equipment_name, machine_hours in equipment_hours.items():
+                cls._validate_non_empty(equipment_name, "equipment_name")
+                if machine_hours <= 0:
+                    raise ValueError("machine_hours must be greater than zero")
+                connection.execute(
+                    """
+                    INSERT INTO stage_equipment_hours (stage_id, equipment_name, machine_hours)
+                    VALUES (?, ?, ?)
+                    """,
+                    (stage_id, equipment_name, machine_hours),
+                )
+
     def _delete_by_id(self, table_name: str, entity_id: int, entity_name: str) -> None:
         """Delete one row by identifier or report that it does not exist."""
         with self._database.connection() as connection:
@@ -530,6 +831,17 @@ class ControlPointStorage:
             raise KeyError(f"{entity_name} {entity_id} does not exist")
 
     @staticmethod
+    def _ensure_document_belongs_to_project(
+        connection: sqlite3.Connection, project_id: int, document_id: int
+    ) -> None:
+        """Ensure a referenced document is owned by the current project."""
+        row = connection.execute(
+            "SELECT 1 FROM project_documents WHERE id = ? AND project_id = ?", (document_id, project_id)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"project document {document_id} does not belong to project {project_id}")
+
+    @staticmethod
     def _validate_non_empty(value: str, field_name: str) -> None:
         """Ensure a text value contains a non-whitespace character."""
         if not value.strip():
@@ -542,6 +854,15 @@ class ControlPointStorage:
             json.loads(value)
         except (TypeError, json.JSONDecodeError) as error:
             raise ValueError(f"{field_name} must be valid JSON") from error
+
+    @classmethod
+    def _validate_timezone(cls, value: str) -> None:
+        """Ensure a project timezone is a non-empty IANA timezone name."""
+        cls._validate_non_empty(value, "timezone")
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("timezone must be a valid IANA timezone") from error
 
     @classmethod
     def _validate_stage_values(cls, name: str, start_date: date, end_date: date) -> None:
@@ -577,21 +898,63 @@ class ControlPointStorage:
 
     @staticmethod
     def _parse_datetime(value: str) -> datetime:
-        """Deserialize a timezone-aware SQLite timestamp."""
+        """Deserialize a SQLite timestamp as a timezone-aware datetime."""
         parsed = datetime.fromisoformat(value)
-        ControlPointStorage._validate_datetime(parsed)
-        return parsed
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
     @classmethod
     def _project_from_row(cls, row: sqlite3.Row) -> Project:
         """Convert a projects row into its public model."""
         return Project(
-            row["id"],
-            row["name"],
-            row["address"],
-            WorkingHours(cls._parse_time(row["working_day_start"]), cls._parse_time(row["working_day_end"])),
-            row["context_json"],
-            datetime.fromisoformat(row["created_at"]),
+            id=row["id"],
+            name=row["name"],
+            address=row["address"],
+            working_hours=WorkingHours(
+                start=cls._parse_time(row["working_day_start"]),
+                end=cls._parse_time(row["working_day_end"]),
+            ),
+            timezone=row["timezone"],
+            context_json=row["context_json"],
+            created_at=cls._parse_datetime(row["created_at"]),
+        )
+
+    @staticmethod
+    def _document_from_row(row: sqlite3.Row) -> ProjectDocument:
+        """Convert a project_documents row into its public model."""
+        return ProjectDocument(
+            id=row["id"],
+            project_id=row["project_id"],
+            name=row["name"],
+            document_type=row["document_type"],
+            jobs=row["jobs"],
+        )
+
+    @classmethod
+    def _source_asset_from_row(cls, row: sqlite3.Row) -> SourceAsset:
+        """Convert a source-assets row into public metadata."""
+        return SourceAsset(
+            id=row["id"],
+            project_id=row["project_id"],
+            document_id=row["document_id"],
+            kind=SourceAssetKind(row["kind"]),
+            filename=row["filename"],
+            media_type=row["media_type"],
+            created_at=cls._parse_datetime(row["created_at"]),
+        )
+
+    @classmethod
+    def _operation_from_row(cls, row: sqlite3.Row) -> ProjectOperation:
+        """Convert an operations row into an immutable public model."""
+        return ProjectOperation(
+            id=row["id"],
+            project_id=row["project_id"],
+            document_id=row["document_id"],
+            kind=OperationKind(row["kind"]),
+            status=OperationStatus(row["status"]),
+            message=row["message"],
+            created_at=cls._parse_datetime(row["created_at"]),
+            started_at=cls._parse_datetime(row["started_at"]) if row["started_at"] else None,
+            finished_at=cls._parse_datetime(row["finished_at"]) if row["finished_at"] else None,
         )
 
     @staticmethod
