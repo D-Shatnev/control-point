@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
-from datetime import date, datetime, time
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from control_point.storage.database import Database
 from control_point.storage.models import (
@@ -15,6 +16,7 @@ from control_point.storage.models import (
     FactDetectionInput,
     FactWithDetections,
     Project,
+    ProjectDocument,
     ProjectStage,
     StageEquipmentHours,
     StageWithEquipmentHours,
@@ -23,6 +25,12 @@ from control_point.storage.models import (
 )
 
 DEFAULT_DATABASE_PATH = Path("data/db/control_point.sqlite3")
+
+# (name, planned_start_date, planned_end_date, equipment_hours)
+StageDraft = tuple[str, date, date, dict[str, float]]
+
+# (jobs_json, context_json, document_type) → (new_jobs_json, drafts) | None
+RecalculateJobs = Callable[[str, str, str], tuple[str, list[StageDraft]] | None]
 
 
 class ControlPointStorage:
@@ -41,33 +49,60 @@ class ControlPointStorage:
         """Create all storage tables if they do not exist yet."""
         self._database.initialize()
 
+    # ---------- projects ----------
+
     def create_project(
         self,
         name: str,
+        address: str,
         working_hours: WorkingHours | None = None,
-        context_text: str = "",
+        timezone: str = "Europe/Moscow",
+        context_json: str = "{}",
     ) -> Project:
         """Create and return a project.
 
         Args:
             name: Non-empty project name.
+            address: Non-empty project address.
             working_hours: Daily working interval; omitted means round-the-clock.
-            context_text: Optional unstructured project context.
+            timezone: IANA timezone name, default ``Europe/Moscow``.
+            context_json: Optional JSON-encoded project context.
 
         Returns:
             Newly created project.
         """
         self._validate_non_empty(name, "name")
+        self._validate_non_empty(address, "address")
         hours = working_hours or WorkingHours()
+        created_at = datetime.now(ZoneInfo(timezone))
+
         with self._database.connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO projects (name, working_day_start, working_day_end, context_text)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO projects
+                    (name, address, working_day_start, working_day_end, timezone, context_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (name, self._format_time(hours.start), self._format_time(hours.end), context_text),
+                (
+                    name,
+                    address,
+                    self._format_time(hours.start),
+                    self._format_time(hours.end),
+                    timezone,
+                    context_json,
+                    created_at.isoformat(),
+                ),
             )
-            return Project(int(cursor.lastrowid), name, hours, context_text)
+
+        return Project(
+            id=int(cursor.lastrowid),
+            name=name,
+            address=address,
+            working_hours=hours,
+            timezone=timezone,
+            context_json=context_json,
+            created_at=created_at,
+        )
 
     def get_project(self, project_id: int) -> Project:
         """Return a project by identifier.
@@ -90,40 +125,86 @@ class ControlPointStorage:
         project_id: int,
         *,
         name: str | None = None,
+        address: str | None = None,
         working_hours: WorkingHours | None = None,
-        context_text: str | None = None,
+        context_json: str | None = None,
     ) -> Project:
         """Update selected project fields and return the updated project.
 
+        ``timezone`` is intentionally immutable after creation.
+
         Raises:
             KeyError: If the project does not exist.
-            ValueError: If a supplied name is empty.
+            ValueError: If a supplied name or address is empty.
         """
         if name is not None:
             self._validate_non_empty(name, "name")
+        if address is not None:
+            self._validate_non_empty(address, "address")
+
         current = self.get_project(project_id)
         updated = Project(
             id=project_id,
             name=current.name if name is None else name,
+            address=current.address if address is None else address,
             working_hours=current.working_hours if working_hours is None else working_hours,
-            context_text=current.context_text if context_text is None else context_text,
+            timezone=current.timezone,
+            context_json=current.context_json if context_json is None else context_json,
+            created_at=current.created_at,
         )
+
         with self._database.connection() as connection:
             connection.execute(
                 """
                 UPDATE projects
-                SET name = ?, working_day_start = ?, working_day_end = ?, context_text = ?
+                SET name = ?, address = ?, working_day_start = ?, working_day_end = ?, context_json = ?
                 WHERE id = ?
                 """,
                 (
                     updated.name,
+                    updated.address,
                     self._format_time(updated.working_hours.start),
                     self._format_time(updated.working_hours.end),
-                    updated.context_text,
+                    updated.context_json,
                     project_id,
                 ),
             )
         return updated
+
+    def update_project_profile(self, project_id, context_json, recalculate_jobs=None):
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            connection.execute(
+                "UPDATE projects SET context_json = ? WHERE id = ?",
+                (context_json, project_id),
+            )
+
+            print(f"[STORAGE] recalculate_jobs is None? {recalculate_jobs is None}")
+
+            if recalculate_jobs is not None:
+                doc_row = connection.execute(
+                    "SELECT * FROM project_documents WHERE project_id = ?",
+                    (project_id,),
+                ).fetchone()
+                print(f"[STORAGE] doc_row={doc_row is not None}")
+                if doc_row is not None:
+                    doc = self._document_from_row(doc_row)
+                    print(f"[STORAGE] doc_type={doc.document_type!r}")
+                    result = recalculate_jobs(doc.jobs, context_json, doc.document_type)
+                    print(f"[STORAGE] recalc result={result is not None}")
+                    if result is not None:
+                        new_jobs_json, drafts = result
+                        connection.execute(
+                            "UPDATE project_documents SET jobs = ? WHERE id = ?",
+                            (new_jobs_json, doc.id),
+                        )
+                        self._replace_stages_in_connection(connection, project_id, drafts)
+                        print(f"[STORAGE] replaced stages: {len(drafts)}")
+
+            row = connection.execute(
+                "SELECT * FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        return self._project_from_row(row)
 
     def delete_project(self, project_id: int) -> None:
         """Delete a project and all data depending on it.
@@ -133,58 +214,197 @@ class ControlPointStorage:
         """
         self._delete_by_id("projects", project_id, "project")
 
-    def add_context_image(self, project_id: int, content: bytes, media_type: str) -> ContextImage:
-        """Store a context image and return it.
+    # ---------- project documents ----------
+
+    def create_project_document(
+        self,
+        project_id: int,
+        name: str,
+        document_type: str,
+        jobs: str,
+    ) -> ProjectDocument:
+        """Create and return a project document.
 
         Raises:
             KeyError: If the project does not exist.
-            ValueError: If media type is empty.
+            ValueError: If name is empty.
         """
-        self._validate_non_empty(media_type, "media_type")
+        self._validate_non_empty(name, "name")
         with self._database.connection() as connection:
             self._ensure_exists(connection, "projects", project_id, "project")
             cursor = connection.execute(
-                "INSERT INTO context_images (project_id, media_type, content) VALUES (?, ?, ?)",
-                (project_id, media_type, content),
+                """
+                INSERT INTO project_documents (project_id, name, document_type, jobs)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, document_type, jobs),
             )
-            return ContextImage(int(cursor.lastrowid), project_id, StoredImage(media_type, content))
+            doc_id = int(cursor.lastrowid)
+        return ProjectDocument(doc_id, project_id, name, document_type, jobs)
 
-    def get_context_image(self, image_id: int) -> ContextImage:
-        """Return a context image including its BLOB content.
+    def create_project_document_with_stages(
+        self,
+        project_id: int,
+        name: str,
+        document_type: str,
+        jobs: str,
+        drafts: list[StageDraft],
+    ) -> ProjectDocument:
+        """Create a document and replace project stages atomically.
 
         Raises:
-            KeyError: If the image does not exist.
+            KeyError: If the project does not exist.
+            ValueError: If name is empty.
+        """
+        self._validate_non_empty(name, "name")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            cursor = connection.execute(
+                """
+                INSERT INTO project_documents (project_id, name, document_type, jobs)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, document_type, jobs),
+            )
+            doc_id = int(cursor.lastrowid)
+            self._replace_stages_in_connection(connection, project_id, drafts)
+        return ProjectDocument(doc_id, project_id, name, document_type, jobs)
+
+    def get_project_document(self, project_id: int) -> ProjectDocument | None:
+        """Return a project document or None if it does not exist."""
+        with self._database.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM project_documents WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._document_from_row(row)
+
+    def update_project_document(self, project_id: int, jobs: str) -> ProjectDocument | None:
+        """Replace jobs of an existing document and return it, or None if missing."""
+        with self._database.connection() as connection:
+            cursor = connection.execute(
+                "UPDATE project_documents SET jobs = ? WHERE project_id = ?",
+                (jobs, project_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = connection.execute(
+                "SELECT * FROM project_documents WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+        return self._document_from_row(row)
+
+    def update_project_document_with_stages(
+        self,
+        project_id: int,
+        jobs: str,
+        drafts: list[StageDraft],
+    ) -> ProjectDocument | None:
+        """Replace document jobs and project stages atomically.
+
+        Returns None if the document does not exist.
         """
         with self._database.connection() as connection:
-            row = self._get_row(connection, "SELECT * FROM context_images WHERE id = ?", (image_id,), "context image")
-        return ContextImage(row["id"], row["project_id"], StoredImage(row["media_type"], bytes(row["content"])))
+            cursor = connection.execute(
+                "UPDATE project_documents SET jobs = ? WHERE project_id = ?",
+                (jobs, project_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            self._replace_stages_in_connection(connection, project_id, drafts)
+            row = connection.execute(
+                "SELECT * FROM project_documents WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+        return self._document_from_row(row)
 
-    def list_context_images(self, project_id: int) -> list[ContextImage]:
-        """Return all project context images including BLOB content.
+    def has_project_document(self, project_id: int) -> bool:
+        """Return whether a document exists for the project."""
+        with self._database.connection() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM project_documents WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+        return row is not None
+
+    def delete_project_document(self, project_id: int) -> None:
+        """Delete a project document.
+
+        Raises:
+            KeyError: If the document does not exist.
+        """
+        with self._database.connection() as connection:
+            cursor = connection.execute(
+                "DELETE FROM project_documents WHERE project_id = ?",
+                (project_id,),
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(f"project document for project {project_id} does not exist")
+
+    @staticmethod
+    def _document_from_row(row: sqlite3.Row) -> ProjectDocument:
+        """Convert a project_documents row into its public model."""
+        return ProjectDocument(
+            id=row["id"],
+            project_id=row["project_id"],
+            name=row["name"],
+            document_type=row["document_type"],
+            jobs=row["jobs"],
+        )
+
+    # ---------- stages ----------
+
+    def replace_stages_for_project(
+        self,
+        project_id: int,
+        drafts: list[StageDraft],
+    ) -> None:
+        """Replace all stages and equipment hours of the project.
 
         Raises:
             KeyError: If the project does not exist.
         """
         with self._database.connection() as connection:
             self._ensure_exists(connection, "projects", project_id, "project")
-            rows = connection.execute(
-                "SELECT * FROM context_images WHERE project_id = ? ORDER BY id", (project_id,)
-            ).fetchall()
-        return [
-            ContextImage(row["id"], project_id, StoredImage(row["media_type"], bytes(row["content"])))
-            for row in rows
-        ]
+            self._replace_stages_in_connection(connection, project_id, drafts)
 
-    def delete_context_image(self, image_id: int) -> None:
-        """Delete a context image.
-
-        Raises:
-            KeyError: If the image does not exist.
-        """
-        self._delete_by_id("context_images", image_id, "context image")
+    def _replace_stages_in_connection(
+        self,
+        connection: sqlite3.Connection,
+        project_id: int,
+        drafts: list[StageDraft],
+    ) -> None:
+        """Delete existing stages and insert the given drafts inside an open transaction."""
+        connection.execute(
+            "DELETE FROM project_stages WHERE project_id = ?",
+            (project_id,),
+        )
+        for name, start, end, equipment_hours in drafts:
+            cursor = connection.execute(
+                """
+                INSERT INTO project_stages (project_id, name, planned_start_date, planned_end_date)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, start.isoformat(), end.isoformat()),
+            )
+            stage_id = int(cursor.lastrowid)
+            for eq_name, hours in equipment_hours.items():
+                connection.execute(
+                    """
+                    INSERT INTO stage_equipment_hours (stage_id, equipment_name, machine_hours)
+                    VALUES (?, ?, ?)
+                    """,
+                    (stage_id, eq_name, hours),
+                )
 
     def create_stage(
-        self, project_id: int, name: str, planned_start_date: date, planned_end_date: date
+        self,
+        project_id: int,
+        name: str,
+        planned_start_date: date,
+        planned_end_date: date,
     ) -> ProjectStage:
         """Create a project stage with inclusive date boundaries.
 
@@ -202,7 +422,7 @@ class ControlPointStorage:
                 """,
                 (project_id, name, planned_start_date.isoformat(), planned_end_date.isoformat()),
             )
-            return ProjectStage(int(cursor.lastrowid), project_id, name, planned_start_date, planned_end_date)
+        return ProjectStage(int(cursor.lastrowid), project_id, name, planned_start_date, planned_end_date)
 
     def get_stage(self, stage_id: int) -> ProjectStage:
         """Return a project stage by identifier.
@@ -274,6 +494,8 @@ class ControlPointStorage:
         """
         self._delete_by_id("project_stages", stage_id, "stage")
 
+    # ---------- stage equipment hours ----------
+
     def set_stage_equipment_hours(
         self, stage_id: int, equipment_name: str, machine_hours: float
     ) -> StageEquipmentHours:
@@ -297,7 +519,11 @@ class ControlPointStorage:
                 """,
                 (stage_id, equipment_name, machine_hours),
             )
-        return StageEquipmentHours(stage_id, equipment_name, machine_hours)
+        return StageEquipmentHours(
+            stage_id=stage_id,
+            equipment_name=equipment_name,
+            machine_hours=machine_hours,
+        )
 
     def get_stage_equipment_hours(self, stage_id: int, equipment_name: str) -> StageEquipmentHours:
         """Return planned hours for one equipment type on a stage.
@@ -312,7 +538,11 @@ class ControlPointStorage:
                 (stage_id, equipment_name),
                 "stage equipment hours",
             )
-        return StageEquipmentHours(row["stage_id"], row["equipment_name"], row["machine_hours"])
+        return StageEquipmentHours(
+            stage_id=row["stage_id"],
+            equipment_name=row["equipment_name"],
+            machine_hours=row["machine_hours"],
+        )
 
     def list_stage_equipment_hours(self, stage_id: int) -> list[StageEquipmentHours]:
         """Return all planned machine-hour values for a stage.
@@ -323,9 +553,17 @@ class ControlPointStorage:
         with self._database.connection() as connection:
             self._ensure_exists(connection, "project_stages", stage_id, "stage")
             rows = connection.execute(
-                "SELECT * FROM stage_equipment_hours WHERE stage_id = ? ORDER BY equipment_name", (stage_id,)
+                "SELECT * FROM stage_equipment_hours WHERE stage_id = ? ORDER BY equipment_name",
+                (stage_id,),
             ).fetchall()
-        return [StageEquipmentHours(row["stage_id"], row["equipment_name"], row["machine_hours"]) for row in rows]
+        return [
+            StageEquipmentHours(
+                stage_id=row["stage_id"],
+                equipment_name=row["equipment_name"],
+                machine_hours=row["machine_hours"],
+            )
+            for row in rows
+        ]
 
     def delete_stage_equipment_hours(self, stage_id: int, equipment_name: str) -> None:
         """Delete planned hours for one equipment type from a stage.
@@ -344,6 +582,60 @@ class ControlPointStorage:
     def get_stage_details(self, stage_id: int) -> StageWithEquipmentHours:
         """Return a stage together with all configured machine-hour values."""
         return StageWithEquipmentHours(self.get_stage(stage_id), self.list_stage_equipment_hours(stage_id))
+
+    # ---------- context images ----------
+
+    def add_context_image(self, project_id: int, content: bytes, media_type: str) -> ContextImage:
+        """Store a context image and return it.
+
+        Raises:
+            KeyError: If the project does not exist.
+            ValueError: If media type is empty.
+        """
+        self._validate_non_empty(media_type, "media_type")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            cursor = connection.execute(
+                "INSERT INTO context_images (project_id, media_type, content) VALUES (?, ?, ?)",
+                (project_id, media_type, content),
+            )
+            return ContextImage(int(cursor.lastrowid), project_id, StoredImage(media_type, content))
+
+    def get_context_image(self, image_id: int) -> ContextImage:
+        """Return a context image including its BLOB content.
+
+        Raises:
+            KeyError: If the image does not exist.
+        """
+        with self._database.connection() as connection:
+            row = self._get_row(connection, "SELECT * FROM context_images WHERE id = ?", (image_id,), "context image")
+        return ContextImage(row["id"], row["project_id"], StoredImage(row["media_type"], bytes(row["content"])))
+
+    def list_context_images(self, project_id: int) -> list[ContextImage]:
+        """Return all project context images including BLOB content.
+
+        Raises:
+            KeyError: If the project does not exist.
+        """
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            rows = connection.execute(
+                "SELECT * FROM context_images WHERE project_id = ? ORDER BY id", (project_id,)
+            ).fetchall()
+        return [
+            ContextImage(row["id"], project_id, StoredImage(row["media_type"], bytes(row["content"])))
+            for row in rows
+        ]
+
+    def delete_context_image(self, image_id: int) -> None:
+        """Delete a context image.
+
+        Raises:
+            KeyError: If the image does not exist.
+        """
+        self._delete_by_id("context_images", image_id, "context image")
+
+    # ---------- facts ----------
 
     def create_fact(
         self,
@@ -369,16 +661,17 @@ class ControlPointStorage:
                 (project_id, captured_at.isoformat(), media_type, image),
             )
             fact_id = int(cursor.lastrowid)
-            connection.executemany(
-                """
-                INSERT INTO fact_detections (fact_id, equipment_name, x_min, y_min, x_max, y_max)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (fact_id, detection.equipment_name, *detection.bbox)
-                    for detection in detections
-                ],
-            )
+            if detections:
+                connection.executemany(
+                    """
+                    INSERT INTO fact_detections (fact_id, equipment_name, x_min, y_min, x_max, y_max)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (fact_id, detection.equipment_name, *detection.bbox)
+                        for detection in detections
+                    ],
+                )
         return Fact(fact_id, project_id, captured_at)
 
     def get_fact(self, fact_id: int) -> FactWithDetections:
@@ -481,6 +774,8 @@ class ControlPointStorage:
             ).fetchall()
         return [self._detection_from_row(row) for row in rows]
 
+    # ---------- internal helpers ----------
+
     def _delete_by_id(self, table_name: str, entity_id: int, entity_name: str) -> None:
         """Delete one row by identifier or report that it does not exist."""
         with self._database.connection() as connection:
@@ -545,38 +840,49 @@ class ControlPointStorage:
 
     @staticmethod
     def _parse_datetime(value: str) -> datetime:
-        """Deserialize a timezone-aware SQLite timestamp."""
+        """Deserialize a timezone-aware SQLite timestamp.
+
+        SQLite ``datetime('now')`` produces a naive UTC string; treat it as UTC
+        so the value satisfies the aware-datetime contract.
+        """
         parsed = datetime.fromisoformat(value)
-        ControlPointStorage._validate_datetime(parsed)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
         return parsed
 
     @classmethod
     def _project_from_row(cls, row: sqlite3.Row) -> Project:
         """Convert a projects row into its public model."""
         return Project(
-            row["id"],
-            row["name"],
-            WorkingHours(cls._parse_time(row["working_day_start"]), cls._parse_time(row["working_day_end"])),
-            row["context_text"],
+            id=row["id"],
+            name=row["name"],
+            address=row["address"],
+            working_hours=WorkingHours(
+                start=cls._parse_time(row["working_day_start"]),
+                end=cls._parse_time(row["working_day_end"]),
+            ),
+            timezone=row["timezone"],
+            context_json=row["context_json"],
+            created_at=cls._parse_datetime(row["created_at"]),
         )
 
     @staticmethod
     def _stage_from_row(row: sqlite3.Row) -> ProjectStage:
         """Convert a project_stages row into its public model."""
         return ProjectStage(
-            row["id"],
-            row["project_id"],
-            row["name"],
-            date.fromisoformat(row["planned_start_date"]),
-            date.fromisoformat(row["planned_end_date"]),
+            id=row["id"],
+            project_id=row["project_id"],
+            name=row["name"],
+            planned_start_date=date.fromisoformat(row["planned_start_date"]),
+            planned_end_date=date.fromisoformat(row["planned_end_date"]),
         )
 
     @staticmethod
     def _detection_from_row(row: sqlite3.Row) -> FactDetection:
         """Convert a fact_detections row into its public model."""
         return FactDetection(
-            row["id"],
-            row["fact_id"],
-            row["equipment_name"],
-            (row["x_min"], row["y_min"], row["x_max"], row["y_max"]),
+            id=row["id"],
+            fact_id=row["fact_id"],
+            equipment_name=row["equipment_name"],
+            bbox=(row["x_min"], row["y_min"], row["x_max"], row["y_max"]),
         )

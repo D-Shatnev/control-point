@@ -1,12 +1,14 @@
 from datetime import datetime, time
-from fastapi import UploadFile
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from control_point.ppr.generator.geometry import ObjectProfile 
 from control_point.ppr.models import PPRType, Job
+from control_point.analytics import AnalyticsDashboard
 
 from pydantic import BaseModel, ConfigDict, model_validator, field_validator, field_serializer
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
 
 
 class WorkingHoursSchema(BaseModel):
@@ -42,18 +44,6 @@ class WorkingHoursSchema(BaseModel):
             raise ValueError("start и end должны быть оба заданы или оба None")
         if self.start is not None and self.start >= self.end:
             raise ValueError("start должен быть строго меньше end")
-        return self
-
-    @field_serializer("start", "end")
-    def _ser(self, value: time | None) -> str | None:
-        return value.strftime("%H:%M") if value else None
-
-    @model_validator(mode="after")
-    def _check(self):
-        if (self.start is None) != (self.end is None):
-            raise ValueError("start и end должны быть оба заданы или оба None")
-        if self.start is not None and self.start == self.end:
-            raise ValueError("start и end не должны совпадать")
         return self
 
 class ProjectOut(BaseModel):
