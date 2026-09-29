@@ -116,8 +116,7 @@ async def create_project_document(
 
     if ppr_file:
         file_path = directory_to_save / f"{uuid.uuid4()}.pdf"
-        content = await ppr_file.read()
-        file_path.write_bytes(content)
+        file_path.write_bytes(await ppr_file.read())
 
         extractor = PPRExtractor()
         ppr = await extractor.parse_ppr(file_path)
@@ -128,14 +127,18 @@ async def create_project_document(
         return doc_to_out(doc)
 
     file_path = directory_to_save / f"{uuid.uuid4()}.csv"
-    content = await calendar_file.read()
-    file_path.write_bytes(content)
+    file_path.write_bytes(await calendar_file.read())
 
     ppr_generator = PPRGenerator(get_client())
 
     site_context = None
     if frames:
-        site_context = ppr_generator.analyze_site(frames)
+        frame_paths = []
+        for frame in frames:
+            frame_path = directory_to_save / f"frame_{uuid.uuid4()}_{frame.filename}"
+            frame_path.write_bytes(await frame.read())
+            frame_paths.append(frame_path)
+        site_context = ppr_generator.analyze_site(frame_paths)
 
     ppr = ppr_generator.generate(file_path, site_context)
     if not ppr:
