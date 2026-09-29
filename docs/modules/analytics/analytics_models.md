@@ -4,6 +4,17 @@
 
 ## Вход
 
+[`AnalyticsInput`](../../../src/control_point/analytics/models.py) содержит `project_timezone` с IANA-идентификатором, например `Europe/Moscow`. Все даты этапов и фактов должны быть timezone-aware; pipeline переводит их в эту зону через `ZoneInfo`. Это сохраняет корректность календаря на переходах DST. `ResourceRequirement.planned_hours` принимает только конечные неотрицательные числа: `NaN` и бесконечности отклоняются.
+
+## Временной контракт timeline
+
+[`AnalyticsTimeline`](../../../src/control_point/analytics/models.py) хранит две разные точки времени:
+
+- `last_observed_at` — точное время последнего снимка камеры;
+- `analytics_as_of` — конец последнего часового bucket, уже начисленного в подтверждённый факт.
+
+Например, снимок в `10:01` подтверждает bucket `10:00–11:00`: `last_observed_at = 10:01`, а `analytics_as_of = 11:00`. Прогресс, календарная ёмкость, риск и `current_stage_ids` относятся к `analytics_as_of`; время камеры остаётся доступно для аудита и подписи обновления.
+
 [`AnalyticsInput`](../../../src/control_point/analytics/models.py) — неизменяемый snapshot, загружаемый API из БД:
 
 ```python

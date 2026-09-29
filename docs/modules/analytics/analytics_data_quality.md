@@ -18,6 +18,8 @@ confirmed_machine_hours = {}
 has_observation = True
 ```
 
+Если timeline пуст полностью, это не blind spot с искусственно выбранными границами. Возвращается `is_data_unavailable=True`; status задаёт ресурсным этапам `untracked/data_unavailable`, а presentation добавляет один project alert о недоступности аналитики.
+
 Пример объединения интервалов:
 
 ```text

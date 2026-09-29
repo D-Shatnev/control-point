@@ -26,9 +26,11 @@ timeline = AnalyticsPipeline().build_timeline(analytics_input)
 AnalyticsInput
   ↓
 AnalyticsTimeline
-  ├─ WorkingCalendarPatch ─┬─ DataQualityPatch
-  │                        │
-  └─ ActiveStagesPatch ────┘
+  ├─ WorkingCalendarPatch ─┬─ AllocationPatch ─ ProgressPatch ─ RiskPatch
+  │                        │                                  │
+  ├─ ActiveStagesPatch ────┘                                  ├─ StatusPatch
+  │                                                           │
+  └─ DataQualityPatch ────────────────────────────────────────┘
   ↓
 AllocationPatch
   ↓
@@ -67,3 +69,5 @@ AnalyticsResult
 ```
 
 Коэффициент KTI не используется: план и подтверждённый факт измеряются в одной единице.
+
+Последняя фотография и расчётная граница различаются: `last_observed_at` хранит точное время камеры, а `analytics_as_of` — конец последнего подтверждённого часового bucket. Поэтому этот bucket не может одновременно стать выполненной работой и будущей календарной ёмкостью.

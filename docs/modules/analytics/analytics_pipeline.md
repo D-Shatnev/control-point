@@ -6,7 +6,8 @@
 
 [`AnalyticsPipeline.build_timeline()`](../../../src/control_point/analytics/pipeline.py) выполняет:
 
-1. проверку timezone фактов;
+1. проверку IANA timezone проекта и timezone-aware дат;
+2. нормализацию фактов и этапов в `AnalyticsInput.project_timezone`;
 2. группировку фактов по часовым окнам;
 3. max pooling количества для каждого класса;
 4. создание пустых окон между первым и последним фактом.
@@ -35,10 +36,10 @@
 
 ## Граничные случаи
 
-Если фактов нет, timeline остаётся валидным, но не содержит часов:
+Если фактов нет, timeline остаётся валидным, но не содержит часов. `DataQualityPatch.is_data_unavailable` становится `True`, а status/presentation возвращают `untracked/data_unavailable` и один project alert:
 
 ```python
-AnalyticsTimeline(starts_at=None, ends_at=None, hours=())
+AnalyticsTimeline(starts_at=None, last_observed_at=None, analytics_as_of=None, hours=())
 ```
 
-Факты должны иметь timezone. Pipeline отклоняет naive datetime и смесь разных UTC-offset в одном запросе: иначе одно и то же часовое окно нельзя определить однозначно.
+Факты и этапы должны иметь timezone. Pipeline принимает разные aware-offset, переводит их в IANA-зону проекта и поэтому поддерживает DST без требования общего UTC-offset. Bucket всегда выравнивается по локальному часу проекта: факт в `10:01` в `Asia/Kathmandu` относится к `10:00–11:00`, а не к `09:45–10:45`. Часовой факт с `10:01` создаёт `analytics_as_of = 11:00`: один и тот же bucket не остаётся будущей календарной ёмкостью.
