@@ -5,9 +5,9 @@ from unittest.mock import MagicMock
 
 import numpy as np
 
-from control_point.pipeline import run_pipeline
-from control_point.pipeline_types import TimedPhoto, WorkingHours
-from control_point.yolo_detector import Detection
+from control_point.detector.yolo import Detection
+from control_point.fact_generator.pipeline import run_pipeline
+from control_point.fact_generator.pipeline_types import TimedPhoto, WorkingHours
 
 
 def test_pipeline_does_not_detect_objects_in_non_working_photos() -> None:

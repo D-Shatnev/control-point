@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import time
 
-from control_point.pipeline_types import TimedPhoto, WorkingHours
+from control_point.fact_generator.pipeline_types import TimedPhoto, WorkingHours
 
 
 def filter_photos_by_working_hours(

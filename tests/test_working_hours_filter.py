@@ -5,8 +5,8 @@ from datetime import datetime, time
 import numpy as np
 import pytest
 
-from control_point.pipeline_types import TimedPhoto, WorkingHours
-from control_point.working_hours_filter import filter_photos_by_working_hours
+from control_point.fact_generator.pipeline_types import TimedPhoto, WorkingHours
+from control_point.fact_generator.working_hours_filter import filter_photos_by_working_hours
 
 
 def _photo(hour: int, minute: int = 0) -> TimedPhoto:

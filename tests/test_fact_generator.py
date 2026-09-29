@@ -5,9 +5,9 @@ from unittest.mock import MagicMock
 
 import numpy as np
 
-from control_point.fact_generator import generate_facts
-from control_point.pipeline_types import TimedPhoto
-from control_point.yolo_detector import Detection
+from control_point.detector.yolo import Detection
+from control_point.fact_generator.fact_generator import generate_facts
+from control_point.fact_generator.pipeline_types import TimedPhoto
 
 
 def _photo(timestamp: datetime, value: int = 0) -> TimedPhoto:

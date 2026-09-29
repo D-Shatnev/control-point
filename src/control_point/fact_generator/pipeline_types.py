@@ -7,7 +7,7 @@ from datetime import datetime, time
 
 import numpy as np
 
-from control_point.yolo_detector import Detection
+from control_point.detector import Detection
 
 
 @dataclass(frozen=True, slots=True)

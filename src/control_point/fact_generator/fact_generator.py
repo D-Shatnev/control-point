@@ -7,8 +7,8 @@ from typing import Protocol
 
 import numpy as np
 
-from control_point.pipeline_types import DetectedPhoto, TimedPhoto
-from control_point.yolo_detector import Detection
+from control_point.detector import Detection
+from control_point.fact_generator.pipeline_types import DetectedPhoto, TimedPhoto
 
 
 class Detector(Protocol):
