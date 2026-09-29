@@ -18,6 +18,7 @@ dependencies = [
     "pymupdf==1.28.2",
     "python-dotenv>=1.1.0",
     "qdrant-client==1.15.1",
+    "requests>=2.32.0",
     "sentence-transformers==6.1.0",
     "sqlalchemy==2.0.54",
     "torch==2.11.0+cpu", #NOTE: локальное использование - изменить на проде
