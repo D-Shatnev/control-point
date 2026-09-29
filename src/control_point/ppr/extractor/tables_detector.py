@@ -1,9 +1,4 @@
-"""
-Детектор таблиц в PDF.
-
-Загружает классификатор (ResNet-18 на 384×384) и прогоняет
-все страницы PDF. Возвращает карту: номер страницы → есть ли таблица.
-"""
+"""Classify PDF pages as table-bearing or plain-text pages."""
 
 import io
 import logging
@@ -11,12 +6,11 @@ from pathlib import Path
 
 import pymupdf
 import torch
-import torch.nn as nn
 from PIL import Image
+from torch import nn
 from torchvision import models, transforms
 
 from control_point.constants import TABLES_DETECTOR_DEVICE
-
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +20,7 @@ DEFAULT_DPI = 200
 
 
 class TableClassifier:
-    """Обёртка над обученной моделью."""
+    """Wrap the trained table-page classification model."""
 
     def __init__(self, model_path: str | Path, image_size: int = IMAGE_SIZE):
         checkpoint = torch.load(model_path, map_location=DEVICE)
@@ -57,11 +51,7 @@ class TableClassifier:
 
     @torch.no_grad()
     def predict(self, image_bytes: bytes) -> tuple[bool, float]:
-        """
-        Возвращает (has_table, confidence).
-
-        confidence — вероятность предсказанного класса (0..1).
-        """
+        """Return the table-presence flag and confidence of the predicted class."""
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
         tensor = self.transform(img).unsqueeze(0).to(DEVICE)
         logits = self.model(tensor)
@@ -74,7 +64,7 @@ class TableClassifier:
 
 
 def _render_page(doc: pymupdf.Document, page_num: int, dpi: int) -> bytes:
-    """Рендерит страницу (0-indexed) в PNG-байты."""
+    """Render a zero-based PDF page as PNG bytes."""
     page = doc[page_num]
     zoom = dpi / 72.0
     mat = pymupdf.Matrix(zoom, zoom)
@@ -87,27 +77,14 @@ def detect_tables_in_pdf(
     pdf_path: str | Path,
     dpi: int = DEFAULT_DPI,
 ) -> dict[int, bool]:
-    """
-    Прогоняет все страницы PDF через классификатор таблиц.
-
-    Args:
-        model_path: путь к сохранённой модели (.pt).
-        pdf_path: путь к PDF-файлу.
-        dpi: разрешение рендера страниц. По умолчанию 200.
-        confidence_threshold: порог уверенности. Если модель предсказала
-            "no_table", но confidence < threshold — всё равно считаем,
-            что таблица есть (защита от false negative).
-
-    Returns:
-        dict[int, bool]: карта {номер страницы (1-indexed): has_table}.
-    """
+    """Classify every PDF page and return one-based page numbers mapped to table flags."""
     model_path = Path(model_path)
     pdf_path = Path(pdf_path)
 
     if not model_path.exists():
-        raise FileNotFoundError(f"Модель не найдена: {model_path}")
+        raise FileNotFoundError(f"Table-classifier model was not found: {model_path}")
     if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF не найден: {pdf_path}")
+        raise FileNotFoundError(f"PDF document was not found: {pdf_path}")
 
     clf = TableClassifier(model_path)
 
