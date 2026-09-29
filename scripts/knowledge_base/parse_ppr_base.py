@@ -127,13 +127,14 @@ def build_allocations(
 
     return allocations
 
+# pylint: disable=too-many-locals
 def walk_sections(
     section: ET.Element,
     path: list[str],
     source: str,
     resources: dict[str, dict],
     out: list[Job],
-) -> None:  # pylint: disable=too-many-locals
+) -> None:
     """Recursively convert a GESN section tree into catalogue jobs."""
     name = section.get("Name")
     sec_type = section.get("Type")
