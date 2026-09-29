@@ -37,6 +37,7 @@ venv/
 /data/input/*
 !/data/input/.gitkeep
 /data/output/*
+!/data/output/results.csv
 !/data/output/.gitkeep
 !/data/output/data.yaml
 !/data/models/
