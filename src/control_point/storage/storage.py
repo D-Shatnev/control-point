@@ -16,12 +16,18 @@ from control_point.storage.models import (
     FactDetection,
     FactDetectionInput,
     FactWithDetections,
+    OperationKind,
+    OperationStatus,
     Project,
     ProjectDocument,
+    ProjectOperation,
     ProjectStage,
+    SourceAsset,
+    SourceAssetKind,
     StageEquipmentHours,
     StageWithEquipmentHours,
     StoredImage,
+    StoredSourceAsset,
     WorkingHours,
 )
 
@@ -386,6 +392,155 @@ class ControlPointStorage:
             )
         return self._document_from_row(row)
 
+    # ---------- source assets and operations ----------
+
+    def create_source_asset(
+        self,
+        project_id: int,
+        *,
+        kind: SourceAssetKind,
+        filename: str,
+        media_type: str,
+        content: bytes,
+        document_id: int | None = None,
+    ) -> SourceAsset:
+        """Persist one original document input and return its metadata."""
+        self._validate_non_empty(filename, "filename")
+        self._validate_non_empty(media_type, "media_type")
+        if not content:
+            raise ValueError("content must not be empty")
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            cursor = connection.execute(
+                """
+                INSERT INTO source_assets (project_id, document_id, kind, filename, media_type, content)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (project_id, document_id, kind.value, filename, media_type, content),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM source_assets WHERE id = ?", (cursor.lastrowid,), "source asset"
+            )
+        return self._source_asset_from_row(row)
+
+    def attach_source_assets_to_document(
+        self, project_id: int, document_id: int, asset_ids: Sequence[int]
+    ) -> list[SourceAsset]:
+        """Associate project-owned source assets with a newly created document."""
+        with self._database.connection() as connection:
+            self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            for asset_id in asset_ids:
+                row = self._get_row(
+                    connection, "SELECT project_id FROM source_assets WHERE id = ?", (asset_id,), "source asset"
+                )
+                if row["project_id"] != project_id:
+                    raise KeyError("source asset does not belong to project")
+            connection.executemany(
+                "UPDATE source_assets SET document_id = ? WHERE id = ?",
+                ((document_id, asset_id) for asset_id in asset_ids),
+            )
+            rows = connection.execute(
+                "SELECT * FROM source_assets WHERE document_id = ? ORDER BY id", (document_id,)
+            ).fetchall()
+        return [self._source_asset_from_row(row) for row in rows]
+
+    def list_source_assets(self, project_id: int) -> list[SourceAsset]:
+        """List original sources for one project in upload order."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            rows = connection.execute(
+                "SELECT * FROM source_assets WHERE project_id = ? ORDER BY id", (project_id,)
+            ).fetchall()
+        return [self._source_asset_from_row(row) for row in rows]
+
+    def get_source_asset(self, asset_id: int) -> StoredSourceAsset:
+        """Return one source asset including its original binary content."""
+        with self._database.connection() as connection:
+            row = self._get_row(connection, "SELECT * FROM source_assets WHERE id = ?", (asset_id,), "source asset")
+        return StoredSourceAsset(asset=self._source_asset_from_row(row), content=row["content"])
+
+    def delete_source_asset(self, asset_id: int) -> None:
+        """Delete one retained original source without changing its document."""
+        self._delete_by_id("source_assets", asset_id, "source asset")
+
+    def create_project_operation(
+        self,
+        project_id: int,
+        *,
+        kind: OperationKind,
+        status: OperationStatus = OperationStatus.QUEUED,
+        message: str | None = None,
+        document_id: int | None = None,
+    ) -> ProjectOperation:
+        """Create a durable project-workflow status record."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, project_id, document_id)
+            cursor = connection.execute(
+                """
+                INSERT INTO project_operations (project_id, document_id, kind, status, message)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (project_id, document_id, kind.value, status.value, message),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (cursor.lastrowid,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def update_project_operation(
+        self,
+        operation_id: int,
+        *,
+        status: OperationStatus,
+        message: str | None = None,
+        document_id: int | None = None,
+    ) -> ProjectOperation:
+        """Transition a workflow operation and record its timestamps."""
+        with self._database.connection() as connection:
+            current = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+            if document_id is not None:
+                self._ensure_document_belongs_to_project(connection, current["project_id"], document_id)
+            started_at = "datetime('now')" if status is OperationStatus.RUNNING else "started_at"
+            finished_at = (
+                "datetime('now')" if status in {OperationStatus.SUCCEEDED, OperationStatus.FAILED} else "finished_at"
+            )
+            connection.execute(
+                f"""
+                UPDATE project_operations
+                SET status = ?, message = ?, document_id = COALESCE(?, document_id),
+                    started_at = {started_at}, finished_at = {finished_at}
+                WHERE id = ?
+                """,
+                (status.value, message, document_id, operation_id),
+            )
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def get_project_operation(self, operation_id: int) -> ProjectOperation:
+        """Return one project workflow operation."""
+        with self._database.connection() as connection:
+            row = self._get_row(
+                connection, "SELECT * FROM project_operations WHERE id = ?", (operation_id,), "project operation"
+            )
+        return self._operation_from_row(row)
+
+    def list_project_operations(self, project_id: int) -> list[ProjectOperation]:
+        """List a project's workflow operations, newest first."""
+        with self._database.connection() as connection:
+            self._ensure_exists(connection, "projects", project_id, "project")
+            rows = connection.execute(
+                "SELECT * FROM project_operations WHERE project_id = ? ORDER BY id DESC", (project_id,)
+            ).fetchall()
+        return [self._operation_from_row(row) for row in rows]
+
     def update_project_profile(
         self,
         project_id: int,
@@ -676,6 +831,17 @@ class ControlPointStorage:
             raise KeyError(f"{entity_name} {entity_id} does not exist")
 
     @staticmethod
+    def _ensure_document_belongs_to_project(
+        connection: sqlite3.Connection, project_id: int, document_id: int
+    ) -> None:
+        """Ensure a referenced document is owned by the current project."""
+        row = connection.execute(
+            "SELECT 1 FROM project_documents WHERE id = ? AND project_id = ?", (document_id, project_id)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"project document {document_id} does not belong to project {project_id}")
+
+    @staticmethod
     def _validate_non_empty(value: str, field_name: str) -> None:
         """Ensure a text value contains a non-whitespace character."""
         if not value.strip():
@@ -761,6 +927,34 @@ class ControlPointStorage:
             name=row["name"],
             document_type=row["document_type"],
             jobs=row["jobs"],
+        )
+
+    @classmethod
+    def _source_asset_from_row(cls, row: sqlite3.Row) -> SourceAsset:
+        """Convert a source-assets row into public metadata."""
+        return SourceAsset(
+            id=row["id"],
+            project_id=row["project_id"],
+            document_id=row["document_id"],
+            kind=SourceAssetKind(row["kind"]),
+            filename=row["filename"],
+            media_type=row["media_type"],
+            created_at=cls._parse_datetime(row["created_at"]),
+        )
+
+    @classmethod
+    def _operation_from_row(cls, row: sqlite3.Row) -> ProjectOperation:
+        """Convert an operations row into an immutable public model."""
+        return ProjectOperation(
+            id=row["id"],
+            project_id=row["project_id"],
+            document_id=row["document_id"],
+            kind=OperationKind(row["kind"]),
+            status=OperationStatus(row["status"]),
+            message=row["message"],
+            created_at=cls._parse_datetime(row["created_at"]),
+            started_at=cls._parse_datetime(row["started_at"]) if row["started_at"] else None,
+            finished_at=cls._parse_datetime(row["finished_at"]) if row["finished_at"] else None,
         )
 
     @staticmethod

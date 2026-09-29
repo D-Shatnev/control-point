@@ -3,18 +3,22 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 
 from control_point.analytics import AnalyticsDashboard, AnalyticsPresenter
-from control_point.api.mappers import doc_to_out, fact_to_out, project_to_out
+from control_point.api.mappers import doc_to_out, fact_to_out, operation_to_out, project_to_out, source_asset_to_out
 from control_point.api.schemas import (
     FactOut,
     ObjectProfile,
     ProjectCreate,
     ProjectDocumentOut,
     ProjectDocumentUpdate,
+    ProjectOperationOut,
     ProjectOut,
     ProjectUpdate,
+    SourceAssetOut,
 )
 from control_point.application.analytics import AnalyticsService
 from control_point.application.documents import (
@@ -124,7 +128,11 @@ async def create_project_document(
     async def source(upload: UploadFile | None) -> UploadedSource | None:
         if upload is None:
             return None
-        return UploadedSource(filename=upload.filename or "", content=await upload.read())
+        return UploadedSource(
+            filename=upload.filename or "",
+            content=await upload.read(),
+            media_type=upload.content_type or "application/octet-stream",
+        )
 
     uploaded_frames = []
     for frame in frames or []:
@@ -158,6 +166,63 @@ def update_document(project_id: int, payload: ProjectDocumentUpdate):
     if not doc:
         raise HTTPException(404, "Project document not found")
     return doc_to_out(doc)
+
+
+# ---------- retained source assets and operations ----------
+
+
+@project_router.get("/{project_id}/source-assets", response_model=list[SourceAssetOut])
+def list_project_source_assets(project_id: int):
+    """List original PPR, calendar, and context-frame uploads for a project."""
+    assets = ProjectService.list_source_assets(project_id)
+    if assets is None:
+        raise HTTPException(404, "Project not found")
+    return [source_asset_to_out(asset) for asset in assets]
+
+
+@project_router.get("/{project_id}/source-assets/{asset_id}", response_model=SourceAssetOut)
+def get_project_source_asset(project_id: int, asset_id: int):
+    """Return metadata for one retained original source."""
+    source = ProjectService.get_project_source_asset(project_id, asset_id)
+    if source is None:
+        raise HTTPException(404, "Source asset not found")
+    return source_asset_to_out(source.asset)
+
+
+@project_router.get("/{project_id}/source-assets/{asset_id}/download", include_in_schema=False)
+def download_project_source_asset(project_id: int, asset_id: int):
+    """Download the unchanged original file for one source asset."""
+    source = ProjectService.get_project_source_asset(project_id, asset_id)
+    if source is None:
+        raise HTTPException(404, "Source asset not found")
+    safe_filename = quote(source.asset.filename, safe="")
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{safe_filename}"}
+    return Response(content=source.content, media_type=source.asset.media_type, headers=headers)
+
+
+@project_router.delete("/{project_id}/source-assets/{asset_id}", status_code=204)
+def delete_project_source_asset(project_id: int, asset_id: int):
+    """Remove an original upload without deleting the generated document."""
+    if not ProjectService.delete_project_source_asset(project_id, asset_id):
+        raise HTTPException(404, "Source asset not found")
+
+
+@project_router.get("/{project_id}/operations", response_model=list[ProjectOperationOut])
+def list_project_operations(project_id: int):
+    """List durable document-generation and analysis workflow statuses."""
+    operations = ProjectService.list_operations(project_id)
+    if operations is None:
+        raise HTTPException(404, "Project not found")
+    return [operation_to_out(operation) for operation in operations]
+
+
+@project_router.get("/{project_id}/operations/{operation_id}", response_model=ProjectOperationOut)
+def get_project_operation(project_id: int, operation_id: int):
+    """Return the current or terminal state of one project operation."""
+    operation = ProjectService.get_project_operation(project_id, operation_id)
+    if operation is None:
+        raise HTTPException(404, "Project operation not found")
+    return operation_to_out(operation)
 
 
 # ---------- profile ----------

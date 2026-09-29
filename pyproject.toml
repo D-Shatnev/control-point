@@ -26,6 +26,7 @@ dependencies = [
     "uvicorn==0.38.0",
     "numpy>=2.5.3",
     "opencv-python>=5.0.0.93",
+    "python-calamine>=0.8.2",
 ]
 
 [project.readme]

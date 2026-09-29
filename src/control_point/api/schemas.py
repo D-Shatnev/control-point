@@ -113,6 +113,33 @@ class ProjectDocumentOut(BaseModel):
     jobs: list[Job]
 
 
+class SourceAssetOut(BaseModel):
+    """A retained original document input and its download address."""
+
+    id: int
+    project_id: int
+    document_id: int | None
+    kind: str
+    filename: str
+    media_type: str
+    created_at: datetime
+    download_url: str
+
+
+class ProjectOperationOut(BaseModel):
+    """Durable status of one project document-processing operation."""
+
+    id: int
+    project_id: int
+    document_id: int | None
+    kind: str
+    status: str
+    message: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
 class FactDetectionOut(BaseModel):
     """One detector observation retained for a persisted project fact."""
 

@@ -11,7 +11,18 @@ from control_point.api import create_app
 from control_point.api.routers import project as project_router_module
 from control_point.application.documents import InvalidDocumentInputError
 from control_point.main import app
-from control_point.storage import Fact, FactDetection, FactWithDetections, StoredImage
+from control_point.storage import (
+    Fact,
+    FactDetection,
+    FactWithDetections,
+    OperationKind,
+    OperationStatus,
+    ProjectOperation,
+    SourceAsset,
+    SourceAssetKind,
+    StoredImage,
+    StoredSourceAsset,
+)
 
 
 def test_api_factory_exposes_project_routes() -> None:
@@ -128,3 +139,49 @@ def test_project_facts_endpoint_exposes_detections_and_media_trace(monkeypatch) 
     assert image_response.status_code == 200
     assert image_response.headers["content-type"] == "image/jpeg"
     assert image_response.content == b"image"
+
+
+def test_source_assets_and_operations_are_available_for_document_traceability(monkeypatch) -> None:
+    """A client can list, download, delete, and monitor durable workflow inputs."""
+    created_at = datetime(2026, 1, 1, 9, tzinfo=UTC)
+    asset = SourceAsset(
+        id=21,
+        project_id=123,
+        document_id=5,
+        kind=SourceAssetKind.CALENDAR,
+        filename="calendar.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        created_at=created_at,
+    )
+    source = StoredSourceAsset(asset=asset, content=b"spreadsheet")
+    operation = ProjectOperation(
+        id=22,
+        project_id=123,
+        document_id=5,
+        kind=OperationKind.DOCUMENT_INITIALIZATION,
+        status=OperationStatus.SUCCEEDED,
+        message="PPR document generated",
+        created_at=created_at,
+        started_at=created_at,
+        finished_at=created_at,
+    )
+    monkeypatch.setattr(project_router_module.ProjectService, "list_source_assets", lambda _project_id: [asset])
+    monkeypatch.setattr(project_router_module.ProjectService, "get_project_source_asset", lambda *_ids: source)
+    monkeypatch.setattr(project_router_module.ProjectService, "delete_project_source_asset", lambda *_ids: True)
+    monkeypatch.setattr(project_router_module.ProjectService, "list_operations", lambda _project_id: [operation])
+    monkeypatch.setattr(project_router_module.ProjectService, "get_project_operation", lambda *_ids: operation)
+    client = TestClient(create_app())
+
+    list_response = client.get("/api/projects/123/source-assets")
+    download_response = client.get("/api/projects/123/source-assets/21/download")
+    delete_response = client.delete("/api/projects/123/source-assets/21")
+    operations_response = client.get("/api/projects/123/operations")
+
+    assert list_response.status_code == 200
+    assert list_response.json()[0]["download_url"] == "/api/projects/123/source-assets/21/download"
+    assert download_response.status_code == 200
+    assert download_response.content == b"spreadsheet"
+    assert download_response.headers["content-disposition"] == "attachment; filename*=UTF-8''calendar.xlsx"
+    assert delete_response.status_code == 204
+    assert operations_response.status_code == 200
+    assert operations_response.json()[0]["status"] == "succeeded"

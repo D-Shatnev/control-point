@@ -15,8 +15,14 @@ from control_point.storage import (
     Fact,
     FactDetection,
     FactDetectionInput,
+    OperationKind,
+    OperationStatus,
     Project,
     ProjectDocument,
+    ProjectOperation,
+    SourceAsset,
+    SourceAssetKind,
+    StoredSourceAsset,
     WorkingHours,
 )
 
@@ -125,6 +131,95 @@ class ProjectService:
             jobs=jobs_json,
             drafts=drafts,
         )
+
+    # ---------- source assets and operations ----------
+
+    @staticmethod
+    def create_source_asset(
+        project_id: int,
+        *,
+        kind: SourceAssetKind,
+        filename: str,
+        media_type: str,
+        content: bytes,
+    ) -> SourceAsset:
+        """Persist an original source upload before document processing starts."""
+        return _storage().create_source_asset(
+            project_id,
+            kind=kind,
+            filename=filename,
+            media_type=media_type,
+            content=content,
+        )
+
+    @staticmethod
+    def attach_source_assets_to_document(project_id: int, document_id: int, asset_ids: list[int]) -> list[SourceAsset]:
+        """Link all accepted sources to the document generated from them."""
+        return _storage().attach_source_assets_to_document(project_id, document_id, asset_ids)
+
+    @staticmethod
+    def list_source_assets(project_id: int) -> list[SourceAsset] | None:
+        """List project-owned source metadata or return ``None`` for no project."""
+        try:
+            return _storage().list_source_assets(project_id)
+        except KeyError:
+            return None
+
+    @staticmethod
+    def get_project_source_asset(project_id: int, asset_id: int) -> StoredSourceAsset | None:
+        """Return one source only when it belongs to the requested project."""
+        try:
+            source = _storage().get_source_asset(asset_id)
+        except KeyError:
+            return None
+        return source if source.asset.project_id == project_id else None
+
+    @staticmethod
+    def delete_project_source_asset(project_id: int, asset_id: int) -> bool:
+        """Delete one project-owned source without changing its generated document."""
+        source = ProjectService.get_project_source_asset(project_id, asset_id)
+        if source is None:
+            return False
+        _storage().delete_source_asset(asset_id)
+        return True
+
+    @staticmethod
+    def create_operation(project_id: int, *, kind: OperationKind) -> ProjectOperation:
+        """Create a durable record before a potentially slow workflow begins."""
+        return _storage().create_project_operation(project_id, kind=kind)
+
+    @staticmethod
+    def update_operation(
+        operation_id: int,
+        *,
+        status: OperationStatus,
+        message: str | None = None,
+        document_id: int | None = None,
+    ) -> ProjectOperation:
+        """Persist the current operation status and its optional document result."""
+        return _storage().update_project_operation(
+            operation_id,
+            status=status,
+            message=message,
+            document_id=document_id,
+        )
+
+    @staticmethod
+    def list_operations(project_id: int) -> list[ProjectOperation] | None:
+        """List a project's durable workflow records or ``None`` if absent."""
+        try:
+            return _storage().list_project_operations(project_id)
+        except KeyError:
+            return None
+
+    @staticmethod
+    def get_project_operation(project_id: int, operation_id: int) -> ProjectOperation | None:
+        """Return an operation only when it belongs to the requested project."""
+        try:
+            operation = _storage().get_project_operation(operation_id)
+        except KeyError:
+            return None
+        return operation if operation.project_id == project_id else None
 
     # ---------- context ----------
 

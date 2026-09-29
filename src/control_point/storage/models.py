@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from enum import StrEnum
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,66 @@ class ProjectDocument:
     name: str
     document_type: str
     jobs: str
+
+
+class SourceAssetKind(StrEnum):
+    """Roles of source files retained for project-document traceability."""
+
+    PPR = "ppr"
+    CALENDAR = "calendar"
+    CONTEXT_FRAME = "context_frame"
+
+
+class OperationKind(StrEnum):
+    """Long-running project workflow categories."""
+
+    DOCUMENT_INITIALIZATION = "document_initialization"
+    MEDIA_ANALYSIS = "media_analysis"
+
+
+class OperationStatus(StrEnum):
+    """Persisted execution states for project workflows."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceAsset:
+    """Metadata for one uploaded document source retained by a project."""
+
+    id: int
+    project_id: int
+    document_id: int | None
+    kind: SourceAssetKind
+    filename: str
+    media_type: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class StoredSourceAsset:
+    """A source asset together with its original binary content."""
+
+    asset: SourceAsset
+    content: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectOperation:
+    """Durable status record for a project workflow execution."""
+
+    id: int
+    project_id: int
+    document_id: int | None
+    kind: OperationKind
+    status: OperationStatus
+    message: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
 
 @dataclass(frozen=True, slots=True)
 class ProjectStage:

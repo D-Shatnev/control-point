@@ -8,11 +8,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from control_point.application.calendar_normalization import CalendarNormalizationError, normalize_calendar
 from control_point.application.projects import ProjectService
 from control_point.constants import get_input_data_dir
 from control_point.ppr.extractor import PPRExtractor
 from control_point.ppr.generator import PPRGenerator
-from control_point.storage import ProjectDocument
+from control_point.storage import OperationKind, OperationStatus, ProjectDocument, SourceAssetKind
 from control_point.vlm import get_client
 
 
@@ -42,6 +43,7 @@ class UploadedSource:
 
     filename: str
     content: bytes
+    media_type: str = "application/octet-stream"
 
 
 def _build_generator() -> PPRGenerator:
@@ -61,12 +63,14 @@ class ProjectDocumentWorkflow:
         generator_factory: Callable[[], PPRGenerator] = _build_generator,
         project_service: type[ProjectService] = ProjectService,
         input_directory_factory: Callable[[], Path] = get_input_data_dir,
+        calendar_normalizer: Callable[[str, bytes], bytes] = normalize_calendar,
     ) -> None:
         """Accept workflow dependencies explicitly for production and offline tests."""
         self._extractor_factory = extractor_factory
         self._generator_factory = generator_factory
         self._project_service = project_service
         self._input_directory_factory = input_directory_factory
+        self._calendar_normalizer = calendar_normalizer
 
     async def initialize(
         self,
@@ -89,35 +93,46 @@ class ProjectDocumentWorkflow:
 
         frames = tuple(frames)
         self._validate_sources(ppr_file, calendar_file, frames)
-        source_directory = self._project_directory(project.id)
-
-        if ppr_file is not None:
-            ppr_path = self._store(source_directory, ppr_file, ".pdf")
-            try:
-                ppr = await self._extractor_factory().parse_ppr(ppr_path)
-            except Exception as error:
-                raise DocumentProcessingError("Unable to extract a PPR from the PDF") from error
-            if ppr is None:
-                raise DocumentProcessingError("Unable to extract a PPR from the PDF")
-            return self._project_service.create_project_document(project.id, ppr)
-
-        calendar_path = self._store(source_directory, calendar_file, ".csv")
+        operation = self._project_service.create_operation(project.id, kind=OperationKind.DOCUMENT_INITIALIZATION)
+        asset_ids: list[int] = []
         try:
+            self._project_service.update_operation(operation.id, status=OperationStatus.RUNNING)
+            asset_ids = self._store_source_assets(project.id, ppr_file, calendar_file, frames)
+            source_directory = self._project_directory(project.id)
+            if ppr_file is not None:
+                ppr_path = self._store(source_directory, ppr_file, ".pdf")
+                ppr = await self._extract_ppr(ppr_path)
+                document = self._project_service.create_project_document(project.id, ppr)
+                self._complete_operation(project.id, operation.id, document.id, asset_ids, "PPR document extracted")
+                return document
+
+            calendar_path = self._store_normalized_calendar(source_directory, calendar_file)
             generator = self._generator_factory()
             site_context = None
             if frames:
                 frame_paths = [self._store_frame(source_directory, frame) for frame in frames]
                 site_context = generator.analyze_site(frame_paths)
             ppr = generator.generate(calendar_path, site_context)
-        except (csv.Error, UnicodeDecodeError, ValueError) as error:
+        except (CalendarNormalizationError, csv.Error, UnicodeDecodeError, ValueError) as error:
+            self._project_service.update_operation(operation.id, status=OperationStatus.FAILED, message=str(error))
             raise InvalidDocumentInputError(f"Unable to read the calendar: {error}") from error
+        except DocumentProcessingError as error:
+            self._project_service.update_operation(operation.id, status=OperationStatus.FAILED, message=str(error))
+            raise
         except Exception as error:
+            self._project_service.update_operation(
+                operation.id, status=OperationStatus.FAILED, message="Unable to generate a project document"
+            )
             raise DocumentProcessingError("Unable to generate a PPR from the calendar") from error
         if ppr is None:
+            self._project_service.update_operation(
+                operation.id, status=OperationStatus.FAILED, message="Unable to generate a PPR from the calendar"
+            )
             raise DocumentProcessingError("Unable to generate a PPR from the calendar")
 
         document = self._project_service.create_project_document(project.id, ppr)
         self._project_service.add_context_info_to_project(project.id, site_context)
+        self._complete_operation(project.id, operation.id, document.id, asset_ids, "PPR document generated")
         return document
 
     def _validate_sources(
@@ -146,15 +161,11 @@ class ProjectDocumentWorkflow:
 
     @staticmethod
     def _validate_calendar(source: UploadedSource) -> None:
-        """Ensure the currently supported calendar source is a non-empty CSV."""
-        if Path(source.filename).suffix.lower() != ".csv":
-            raise InvalidDocumentInputError("calendar_file must be a CSV file")
+        """Ensure calendar input uses one of the formats promised by the UI."""
+        if Path(source.filename).suffix.lower() not in {".csv", ".xlsx", ".xls"}:
+            raise InvalidDocumentInputError("calendar_file must be a CSV, XLSX, or XLS file")
         if not source.content:
             raise InvalidDocumentInputError("calendar_file must not be empty")
-        try:
-            source.content.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise InvalidDocumentInputError("calendar_file must be UTF-8 encoded") from error
 
     def _validate_frame(self, source: UploadedSource) -> None:
         """Ensure optional site-context images have a supported image extension."""
@@ -181,3 +192,62 @@ class ProjectDocumentWorkflow:
     def _store_frame(self, directory: Path, frame: UploadedSource) -> Path:
         """Store one validated context frame without trusting its original filename."""
         return self._store(directory, frame, Path(frame.filename).suffix.lower())
+
+    async def _extract_ppr(self, ppr_path: Path):
+        """Extract a PPR while normalizing provider failures at the use-case boundary."""
+        try:
+            ppr = await self._extractor_factory().parse_ppr(ppr_path)
+        except Exception as error:
+            raise DocumentProcessingError("Unable to extract a PPR from the PDF") from error
+        if ppr is None:
+            raise DocumentProcessingError("Unable to extract a PPR from the PDF")
+        return ppr
+
+    def _store_normalized_calendar(self, directory: Path, source: UploadedSource | None) -> Path:
+        """Normalize a CSV, XLSX, or XLS source to the generator's CSV contract."""
+        if source is None:
+            raise InvalidDocumentInputError("Required source file is missing")
+        content = self._calendar_normalizer(source.filename, source.content)
+        return self._store(directory, UploadedSource("calendar.csv", content, "text/csv"), ".csv")
+
+    def _store_source_assets(
+        self,
+        project_id: int,
+        ppr_file: UploadedSource | None,
+        calendar_file: UploadedSource | None,
+        frames: Sequence[UploadedSource],
+    ) -> list[int]:
+        """Persist all accepted original uploads before calling external providers."""
+        sources: list[tuple[SourceAssetKind, UploadedSource]] = []
+        if ppr_file is not None:
+            sources.append((SourceAssetKind.PPR, ppr_file))
+        if calendar_file is not None:
+            sources.append((SourceAssetKind.CALENDAR, calendar_file))
+        sources.extend((SourceAssetKind.CONTEXT_FRAME, frame) for frame in frames)
+        return [
+            self._project_service.create_source_asset(
+                project_id,
+                kind=kind,
+                filename=source.filename,
+                media_type=source.media_type,
+                content=source.content,
+            ).id
+            for kind, source in sources
+        ]
+
+    def _complete_operation(
+        self,
+        project_id: int,
+        operation_id: int,
+        document_id: int,
+        asset_ids: list[int],
+        message: str,
+    ) -> None:
+        """Link inputs to a document and mark the tracked workflow as successful."""
+        self._project_service.attach_source_assets_to_document(project_id, document_id, asset_ids)
+        self._project_service.update_operation(
+            operation_id,
+            status=OperationStatus.SUCCEEDED,
+            message=message,
+            document_id=document_id,
+        )

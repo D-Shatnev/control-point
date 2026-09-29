@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from control_point.storage import ControlPointStorage, FactDetectionInput, WorkingHours
+from control_point.storage import (
+    ControlPointStorage,
+    FactDetectionInput,
+    OperationKind,
+    OperationStatus,
+    SourceAssetKind,
+    WorkingHours,
+)
 
 PROJECT_ADDRESS = "1 Construction Street"
 
@@ -214,4 +221,41 @@ def test_fact_creation_rejects_naive_timestamp_and_invalid_bbox(storage: Control
             "image/jpeg",
             [FactDetectionInput("excavator", (2.0, 2.0, 1.0, 3.0))],
         )
+
+
+def test_source_assets_link_to_documents_and_operations_are_durable(storage: ControlPointStorage) -> None:
+    """Original inputs and workflow statuses survive independently of generated PPR data."""
+    project = storage.create_project("Asset project", "Address")
+    document = storage.create_project_document_with_stages(
+        project.id,
+        "PPR",
+        "partial",
+        "[]",
+        [],
+    )
+    asset = storage.create_source_asset(
+        project.id,
+        kind=SourceAssetKind.CALENDAR,
+        filename="calendar.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        content=b"calendar",
+    )
+    linked = storage.attach_source_assets_to_document(project.id, document.id, [asset.id])
+    operation = storage.create_project_operation(project.id, kind=OperationKind.DOCUMENT_INITIALIZATION)
+    completed = storage.update_project_operation(
+        operation.id,
+        status=OperationStatus.SUCCEEDED,
+        message="Generated",
+        document_id=document.id,
+    )
+
+    assert linked[0].document_id == document.id
+    stored = storage.get_source_asset(asset.id)
+    assert stored.asset.filename == "calendar.xlsx"
+    assert stored.content == b"calendar"
+    assert completed.status is OperationStatus.SUCCEEDED
+    assert completed.document_id == document.id
+    assert completed.started_at is None
+    assert completed.finished_at is not None
+    assert storage.list_project_operations(project.id) == [completed]
     assert storage.list_facts(project.id) == []

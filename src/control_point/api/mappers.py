@@ -9,12 +9,14 @@ from control_point.api.schemas import (
     FactOut,
     ObjectProfile,
     ProjectDocumentOut,
+    ProjectOperationOut,
     ProjectOut,
+    SourceAssetOut,
     WorkingHoursSchema,
 )
 from control_point.application.projects import ProjectService
 from control_point.ppr.manager.ppr_manager import PPRManager
-from control_point.storage import FactWithDetections, Project, ProjectDocument
+from control_point.storage import FactWithDetections, Project, ProjectDocument, ProjectOperation, SourceAsset
 
 
 def project_to_out(project: Project) -> ProjectOut:
@@ -44,6 +46,35 @@ def doc_to_out(doc: ProjectDocument) -> ProjectDocumentOut:
         name=doc.name,
         document_type=doc.document_type,
         jobs=jobs,
+    )
+
+
+def source_asset_to_out(asset: SourceAsset) -> SourceAssetOut:
+    """Build the public representation of a retained project input."""
+    return SourceAssetOut(
+        id=asset.id,
+        project_id=asset.project_id,
+        document_id=asset.document_id,
+        kind=asset.kind.value,
+        filename=asset.filename,
+        media_type=asset.media_type,
+        created_at=asset.created_at,
+        download_url=f"/api/projects/{asset.project_id}/source-assets/{asset.id}/download",
+    )
+
+
+def operation_to_out(operation: ProjectOperation) -> ProjectOperationOut:
+    """Build the public durable-status representation of a project operation."""
+    return ProjectOperationOut(
+        id=operation.id,
+        project_id=operation.project_id,
+        document_id=operation.document_id,
+        kind=operation.kind.value,
+        status=operation.status.value,
+        message=operation.message,
+        created_at=operation.created_at,
+        started_at=operation.started_at,
+        finished_at=operation.finished_at,
     )
 
 

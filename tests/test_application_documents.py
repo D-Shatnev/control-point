@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -16,7 +18,7 @@ from control_point.application.documents import (
 )
 from control_point.ppr.generator.geometry import ObjectProfile
 from control_point.ppr.models import PPR, PPRType
-from control_point.storage import ProjectDocument
+from control_point.storage import OperationStatus, ProjectDocument, SourceAssetKind
 
 
 @dataclass
@@ -33,6 +35,8 @@ class FakeProjectService:
     document: ProjectDocument | None = None
     created_ppr: PPR | None = None
     context: ObjectProfile | None = None
+    source_assets: ClassVar[list[tuple[object, str, str, bytes]]] = []
+    operations: ClassVar[list[tuple[int, object, str | None, int | None]]] = []
 
     @classmethod
     def get_project(cls, _project_id: int) -> FakeProject:
@@ -56,6 +60,28 @@ class FakeProjectService:
     @classmethod
     def add_context_info_to_project(cls, _project_id: int, context: ObjectProfile | None) -> None:
         cls.context = context
+
+    @classmethod
+    def create_operation(cls, _project_id: int, *, kind: object) -> SimpleNamespace:
+        cls.operations.append((1, kind, None, None))
+        return SimpleNamespace(id=1)
+
+    @classmethod
+    def update_operation(
+        cls, operation_id: int, *, status: object, message: str | None = None, document_id: int | None = None
+    ) -> None:
+        cls.operations.append((operation_id, status, message, document_id))
+
+    @classmethod
+    def create_source_asset(
+        cls, _project_id: int, *, kind: object, filename: str, media_type: str, content: bytes
+    ) -> SimpleNamespace:
+        cls.source_assets.append((kind, filename, media_type, content))
+        return SimpleNamespace(id=len(cls.source_assets))
+
+    @classmethod
+    def attach_source_assets_to_document(cls, _project_id: int, _document_id: int, _asset_ids: list[int]) -> None:
+        return None
 
 
 class FakeExtractor:
@@ -96,6 +122,8 @@ def workflow(tmp_path: Path) -> ProjectDocumentWorkflow:
     """Build an offline workflow using temporary server-controlled storage."""
     FakeProjectService.created_ppr = None
     FakeProjectService.context = None
+    FakeProjectService.source_assets = []
+    FakeProjectService.operations = []
     FakeExtractor.path = None
     FakeGenerator.calendar_path = None
     FakeGenerator.frame_paths = None
@@ -120,6 +148,8 @@ def test_initialize_pdf_uses_the_extractor_with_a_server_generated_path(tmp_path
     assert FakeExtractor.path is not None
     assert FakeExtractor.path.suffix == ".pdf"
     assert FakeExtractor.path.name != "client document.pdf"
+    assert FakeProjectService.source_assets[0][0] is SourceAssetKind.PPR
+    assert FakeProjectService.operations[-1][1] is OperationStatus.SUCCEEDED
 
 
 def test_initialize_calendar_with_context_frames_uses_generator(tmp_path: Path) -> None:
@@ -138,6 +168,10 @@ def test_initialize_calendar_with_context_frames_uses_generator(tmp_path: Path) 
     assert FakeGenerator.frame_paths is not None
     assert FakeGenerator.frame_paths[0].name != "context image.jpg"
     assert FakeProjectService.context == FakeGenerator.context
+    assert [asset[0] for asset in FakeProjectService.source_assets] == [
+        SourceAssetKind.CALENDAR,
+        SourceAssetKind.CONTEXT_FRAME,
+    ]
 
 
 def test_initialize_pdf_converts_processor_failure_to_a_stable_error(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
+from types import SimpleNamespace
 from typing import ClassVar
 
 import numpy as np
@@ -37,6 +38,7 @@ class FakeProjectService:
 
     project: ClassVar[FakeProject] = FakeProject()
     created_facts: ClassVar[list[tuple]] = []
+    operations: ClassVar[list[tuple[int, object, str | None]]] = []
 
     @classmethod
     def get_project(cls, _project_id: int) -> FakeProject:
@@ -45,6 +47,15 @@ class FakeProjectService:
     @classmethod
     def create_fact(cls, *args) -> None:
         cls.created_facts.append(args)
+
+    @classmethod
+    def create_operation(cls, _project_id: int, *, kind: object) -> SimpleNamespace:
+        cls.operations.append((1, kind, None))
+        return SimpleNamespace(id=1)
+
+    @classmethod
+    def update_operation(cls, operation_id: int, *, status: object, message: str | None = None) -> None:
+        cls.operations.append((operation_id, status, message))
 
 
 class FakeAnalyticsService:
@@ -66,6 +77,7 @@ def test_analysis_uses_run_pipeline_and_persists_only_working_hours_frames() -> 
     }
     FakeDetector.calls = []
     FakeProjectService.created_facts = []
+    FakeProjectService.operations = []
     FakeAnalyticsService.project_ids = []
     service = FrameAnalysisService(
         detector_factory=FakeDetector,
@@ -87,6 +99,7 @@ def test_analysis_uses_run_pipeline_and_persists_only_working_hours_frames() -> 
     assert (project_id, captured_at, content, media_type) == (5, timestamps["inside.jpg"], b"inside", "image/jpeg")
     assert detections[0].equipment_name == "excavator"
     assert FakeAnalyticsService.project_ids == [5]
+    assert FakeProjectService.operations[-1][2] == "Media analysis completed"
 
 
 def test_analysis_rejects_a_frame_without_a_timestamp() -> None:

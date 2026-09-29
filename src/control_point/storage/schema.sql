@@ -24,6 +24,34 @@ CREATE TABLE IF NOT EXISTS project_documents (
         CHECK (json_valid(jobs) AND json_type(jobs) = 'array')
 );
 
+CREATE TABLE IF NOT EXISTS source_assets (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    document_id INTEGER REFERENCES project_documents(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('ppr', 'calendar', 'context_frame')),
+    filename TEXT NOT NULL CHECK (length(trim(filename)) > 0),
+    media_type TEXT NOT NULL CHECK (length(trim(media_type)) > 0),
+    content BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS source_assets_project_id_idx ON source_assets(project_id, id);
+CREATE INDEX IF NOT EXISTS source_assets_document_id_idx ON source_assets(document_id);
+
+CREATE TABLE IF NOT EXISTS project_operations (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    document_id INTEGER REFERENCES project_documents(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('document_initialization', 'media_analysis')),
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed')),
+    message TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at TEXT,
+    finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS project_operations_project_id_idx ON project_operations(project_id, id DESC);
+
 CREATE TABLE IF NOT EXISTS project_stages (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

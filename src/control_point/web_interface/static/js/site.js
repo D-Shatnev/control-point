@@ -606,7 +606,11 @@ if (btnSaveProfile) {
 async function loadDocuments() {
     try {
         const doc = await API.getDocument(siteId);
-        renderDocuments(doc);
+        const [assets, operations] = await Promise.all([
+            API.listSourceAssets(siteId),
+            API.listOperations(siteId),
+        ]);
+        renderDocuments(doc, assets, operations);
     } catch (e) {
         if (e.message.startsWith("HTTP 404")) {
             renderDocuments(null);
@@ -622,11 +626,24 @@ async function loadDocuments() {
 }
 
 
-function renderDocuments(doc) {
+function renderDocuments(doc, assets = [], operations = []) {
     if (!doc) {
         documentsSection.innerHTML = `<div class="loading">Документ не загружен</div>`;
         return;
     }
+    const latestOperation = operations[0];
+    const operationMarkup = latestOperation ? `
+        <div class="document-operation ${escapeAttr(latestOperation.status)}">
+            ${escapeHtml(operationLabel(latestOperation))}
+        </div>
+    ` : "";
+    const sourceMarkup = assets.length ? assets.map(asset => `
+        <div class="document-source">
+            <span class="document-source-kind">${escapeHtml(sourceKindLabel(asset.kind))}</span>
+            <a href="${escapeAttr(asset.download_url)}" class="document-source-name">${escapeHtml(asset.filename)}</a>
+            <button type="button" class="btn-delete-source" data-source-asset-id="${asset.id}" title="Удалить исходник">×</button>
+        </div>
+    `).join("") : `<div class="document-sources-empty">Исходные файлы не сохранены</div>`;
     documentsSection.innerHTML = `
         <div class="document-item">
             <div class="document-icon">ППР</div>
@@ -635,7 +652,31 @@ function renderDocuments(doc) {
                 <div class="document-meta">${escapeHtml(doc.document_type)} · ${doc.jobs?.length || 0} видов работ</div>
             </div>
         </div>
+        ${operationMarkup}
+        <div class="document-sources">${sourceMarkup}</div>
     `;
+    documentsSection.querySelectorAll("[data-source-asset-id]").forEach(button => {
+        button.addEventListener("click", async () => {
+            if (!confirm("Удалить исходный файл? ППР останется без изменений.")) return;
+            try {
+                await API.deleteSourceAsset(siteId, button.dataset.sourceAssetId);
+                await loadDocuments();
+            } catch (err) {
+                alert(`Не удалось удалить исходник: ${err.message}`);
+            }
+        });
+    });
+}
+
+
+function sourceKindLabel(kind) {
+    return { ppr: "ППР", calendar: "календарь", context_frame: "кадр" }[kind] || kind;
+}
+
+
+function operationLabel(operation) {
+    const state = { queued: "в очереди", running: "выполняется", succeeded: "готово", failed: "ошибка" }[operation.status] || operation.status;
+    return `${operation.kind === "media_analysis" ? "Анализ" : "Обработка документа"}: ${state}${operation.message ? ` · ${operation.message}` : ""}`;
 }
 
 
@@ -1274,6 +1315,7 @@ if (btnAnalyze) {
             renderStages(dashboard.stages);
             renderUnplanned(dashboard.unplanned_resources_log);
             analysisResult.innerHTML = "";
+            loadDocuments();
         } catch (err) {
             analysisResult.innerHTML = `<div class="loading">Ошибка: ${escapeHtml(err.message)}</div>`;
         } finally {

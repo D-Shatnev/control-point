@@ -71,6 +71,15 @@ const API = {
     createDocument(siteId, formData) {
         return this.request("POST", `/api/projects/${siteId}/document`, formData, true);
     },
+    listSourceAssets(siteId) {
+        return this.request("GET", `/api/projects/${siteId}/source-assets`);
+    },
+    deleteSourceAsset(siteId, assetId) {
+        return this.request("DELETE", `/api/projects/${siteId}/source-assets/${assetId}`);
+    },
+    listOperations(siteId) {
+        return this.request("GET", `/api/projects/${siteId}/operations`);
+    },
 
     // ============================================
     // Анализ
