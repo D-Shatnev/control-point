@@ -42,7 +42,7 @@ class PPRGenerator:
         """Parse calendar CSV rows into jobs with their planned time windows."""
         with open(csv_file, encoding="utf-8") as f:
             reader = csv.reader(f)
-            next(reader) # header
+            next(reader)  # header
 
             return [
                 Job(
@@ -90,7 +90,6 @@ class PPRGenerator:
             for alloc in task.allocations:
                 alloc.start_datetime = task_start
                 alloc.stop_datetime = task_stop
-
 
     def generate_tasks_for_job(
         self,

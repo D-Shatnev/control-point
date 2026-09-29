@@ -32,10 +32,10 @@ def get_agent(settings: VLMSettings | None = None) -> Agent:
         output_type=PPR,
         retries={"output": 3},
         model_settings={
-        "extra_body": {
-            "enable_thinking": False,
-        }
-    },
+            "extra_body": {
+                "enable_thinking": False,
+            }
+        },
         # capabilities=[ProcessEventStream(debug_handler)]
     )
     return agent
