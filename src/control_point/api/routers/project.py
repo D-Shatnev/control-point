@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 
 from control_point.analytics import AnalyticsDashboard, AnalyticsPresenter
-from control_point.api.mappers import doc_to_out, project_to_out
+from control_point.api.mappers import doc_to_out, fact_to_out, project_to_out
 from control_point.api.schemas import (
+    FactOut,
     ObjectProfile,
     ProjectCreate,
     ProjectDocumentOut,
@@ -24,9 +25,14 @@ from control_point.application.documents import (
     ProjectNotFoundError,
     UploadedSource,
 )
-from control_point.application.media import decode_image, get_detector, parse_captured_at
+from control_point.application.frame_analysis import (
+    AnalysisProjectNotFoundError,
+    FrameAnalysisService,
+    InvalidFrameInputError,
+    UploadedFrame,
+)
 from control_point.application.projects import ProjectService
-from control_point.storage import FactDetectionInput, WorkingHours
+from control_point.storage import WorkingHours
 
 project_router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -178,6 +184,36 @@ def put_profile(project_id: int, payload: ObjectProfile):
 # ---------- analysis ----------
 
 
+@project_router.get("/{project_id}/facts", response_model=list[FactOut])
+def list_project_facts(project_id: int):
+    """List stored frame facts with detections for dashboard traceability."""
+    if ProjectService.get_project(project_id) is None:
+        raise HTTPException(404, "Project not found")
+    return [
+        fact_to_out(fact)
+        for fact_id in ProjectService.list_facts(project_id)
+        if (fact := ProjectService.get_project_fact(project_id, fact_id.id)) is not None
+    ]
+
+
+@project_router.get("/{project_id}/facts/{fact_id}", response_model=FactOut)
+def get_project_fact(project_id: int, fact_id: int):
+    """Return one persisted frame fact and every detector observation on it."""
+    fact = ProjectService.get_project_fact(project_id, fact_id)
+    if fact is None:
+        raise HTTPException(404, "Fact not found")
+    return fact_to_out(fact)
+
+
+@project_router.get("/{project_id}/facts/{fact_id}/image", include_in_schema=False)
+def get_project_fact_image(project_id: int, fact_id: int):
+    """Return the original media retained for a traceable fact."""
+    image = ProjectService.get_project_fact_image(project_id, fact_id)
+    if image is None:
+        raise HTTPException(404, "Fact not found")
+    return Response(content=image.content, media_type=image.media_type)
+
+
 @project_router.get("/{project_id}/analytics", response_model=AnalyticsDashboard)
 def get_project_analytics(project_id: int):
     """Return the current analytics dashboard without uploading new frames."""
@@ -194,35 +230,18 @@ async def analyze_project(
     frames: list[UploadFile] = File(...),
 ):
     """Store uploaded frames as facts and return the analysis dashboard."""
-    project = ProjectService.get_project(project_id)
-    if project is None:
-        raise HTTPException(404, "Project not found")
-
-    if not frames:
-        raise HTTPException(422, "Provide at least one frame")
-
-    detector = get_detector()
-
-    for frame in frames:
-        if not frame.filename:
-            continue
-
-        captured_at = parse_captured_at(frame.filename, project.timezone)
-        if captured_at is None:
-            raise HTTPException(422, f"Unable to extract a timestamp from {frame.filename!r}")
-
-        content = await frame.read()
-        media_type = frame.content_type or "image/jpeg"
-
-        try:
-            image_array = decode_image(content)
-        except ValueError as error:
-            raise HTTPException(422, f"Unable to decode {frame.filename!r}: {error}") from error
-
-        raw = detector.detect(image_array)
-        detections = [FactDetectionInput(equipment_name=det.class_name, bbox=det.bbox) for det in raw]
-
-        ProjectService.create_fact(project_id, captured_at, content, media_type, detections)
-
-    result = AnalyticsService.analyze(project_id)
+    uploaded_frames = [
+        UploadedFrame(
+            filename=frame.filename or "",
+            content=await frame.read(),
+            media_type=frame.content_type or "image/jpeg",
+        )
+        for frame in frames
+    ]
+    try:
+        result = FrameAnalysisService().analyze(project_id, uploaded_frames)
+    except AnalysisProjectNotFoundError as error:
+        raise HTTPException(404, "Project not found") from error
+    except InvalidFrameInputError as error:
+        raise HTTPException(422, str(error)) from error
     return AnalyticsPresenter().present(result)

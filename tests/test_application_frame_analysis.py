@@ -1,0 +1,103 @@
+"""Tests for the canonical frame-to-facts-to-analytics application workflow."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, time
+from typing import ClassVar
+
+import numpy as np
+import pytest
+
+from control_point.application.frame_analysis import FrameAnalysisService, InvalidFrameInputError, UploadedFrame
+from control_point.detector import Detection
+from control_point.storage import WorkingHours
+
+
+@dataclass
+class FakeProject:
+    """Minimal project state consumed by frame analysis."""
+
+    timezone: str = "Europe/Moscow"
+    working_hours: WorkingHours = field(default_factory=lambda: WorkingHours(start=time(8), end=time(20)))
+
+
+class FakeDetector:
+    """Record images passed to the detector and return one known detection."""
+
+    calls: ClassVar[list[np.ndarray]] = []
+
+    def detect(self, image: np.ndarray) -> list[Detection]:
+        type(self).calls.append(image)
+        return [Detection(class_id=1, class_name="excavator", confidence=0.9, bbox=(1, 2, 3, 4))]
+
+
+class FakeProjectService:
+    """Retain persisted facts without a database dependency."""
+
+    project: ClassVar[FakeProject] = FakeProject()
+    created_facts: ClassVar[list[tuple]] = []
+
+    @classmethod
+    def get_project(cls, _project_id: int) -> FakeProject:
+        return cls.project
+
+    @classmethod
+    def create_fact(cls, *args) -> None:
+        cls.created_facts.append(args)
+
+
+class FakeAnalyticsService:
+    """Record the project passed to analytics and return a stable sentinel."""
+
+    project_ids: ClassVar[list[int]] = []
+
+    @classmethod
+    def analyze(cls, project_id: int) -> object:
+        cls.project_ids.append(project_id)
+        return "analytics-result"
+
+
+def test_analysis_uses_run_pipeline_and_persists_only_working_hours_frames() -> None:
+    """Off-shift frames bypass detector inference and do not become facts."""
+    timestamps = {
+        "inside.jpg": datetime(2026, 1, 1, 9, tzinfo=UTC),
+        "outside.jpg": datetime(2026, 1, 1, 22, tzinfo=UTC),
+    }
+    FakeDetector.calls = []
+    FakeProjectService.created_facts = []
+    FakeAnalyticsService.project_ids = []
+    service = FrameAnalysisService(
+        detector_factory=FakeDetector,
+        project_service=FakeProjectService,
+        analytics_service=FakeAnalyticsService,
+        timestamp_parser=lambda filename, _timezone: timestamps[filename],
+        image_decoder=lambda content: np.array([[len(content)]], dtype=np.uint8),
+    )
+
+    result = service.analyze(
+        5,
+        [UploadedFrame("inside.jpg", b"inside"), UploadedFrame("outside.jpg", b"outside")],
+    )
+
+    assert result == "analytics-result"
+    assert len(FakeDetector.calls) == 1
+    assert len(FakeProjectService.created_facts) == 1
+    project_id, captured_at, content, media_type, detections = FakeProjectService.created_facts[0]
+    assert (project_id, captured_at, content, media_type) == (5, timestamps["inside.jpg"], b"inside", "image/jpeg")
+    assert detections[0].equipment_name == "excavator"
+    assert FakeAnalyticsService.project_ids == [5]
+
+
+def test_analysis_rejects_a_frame_without_a_timestamp() -> None:
+    """Timestamp extraction errors are reported before detection starts."""
+    service = FrameAnalysisService(
+        detector_factory=FakeDetector,
+        project_service=FakeProjectService,
+        analytics_service=FakeAnalyticsService,
+        timestamp_parser=lambda _filename, _timezone: None,
+        image_decoder=lambda content: np.array([[len(content)]], dtype=np.uint8),
+    )
+
+    with pytest.raises(InvalidFrameInputError, match="Unable to extract a timestamp"):
+        service.analyze(5, [UploadedFrame("unknown.jpg", b"image")])

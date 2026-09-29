@@ -194,3 +194,20 @@ class ProjectService:
     def list_fact_detections(fact_id: int) -> list[FactDetection]:
         """List detections belonging to one stored observation fact."""
         return _storage().list_fact_detections(fact_id)
+
+    @staticmethod
+    def get_project_fact(project_id: int, fact_id: int):
+        """Return a fact only when it belongs to the requested project."""
+        try:
+            fact_with_detections = _storage().get_fact(fact_id)
+        except KeyError:
+            return None
+        if fact_with_detections.fact.project_id != project_id:
+            return None
+        return fact_with_detections
+
+    @staticmethod
+    def get_project_fact_image(project_id: int, fact_id: int):
+        """Return original fact media only when it belongs to the requested project."""
+        fact_with_detections = ProjectService.get_project_fact(project_id, fact_id)
+        return fact_with_detections.image if fact_with_detections else None

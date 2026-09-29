@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 
 from control_point.api.schemas import (
+    FactDetectionOut,
+    FactOut,
     ObjectProfile,
     ProjectDocumentOut,
     ProjectOut,
@@ -12,7 +14,7 @@ from control_point.api.schemas import (
 )
 from control_point.application.projects import ProjectService
 from control_point.ppr.manager.ppr_manager import PPRManager
-from control_point.storage import Project, ProjectDocument
+from control_point.storage import FactWithDetections, Project, ProjectDocument
 
 
 def project_to_out(project: Project) -> ProjectOut:
@@ -42,4 +44,23 @@ def doc_to_out(doc: ProjectDocument) -> ProjectDocumentOut:
         name=doc.name,
         document_type=doc.document_type,
         jobs=jobs,
+    )
+
+
+def fact_to_out(fact_with_detections: FactWithDetections) -> FactOut:
+    """Build a traceable API representation of one persisted media fact."""
+    fact = fact_with_detections.fact
+    return FactOut(
+        id=fact.id,
+        project_id=fact.project_id,
+        captured_at=fact.captured_at,
+        detections=[
+            FactDetectionOut(
+                id=detection.id,
+                equipment_name=detection.equipment_name,
+                bbox=detection.bbox,
+            )
+            for detection in fact_with_detections.detections
+        ],
+        image_url=f"/api/projects/{fact.project_id}/facts/{fact.id}/image",
     )

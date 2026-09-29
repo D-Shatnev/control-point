@@ -111,3 +111,21 @@ class ProjectDocumentOut(BaseModel):
     name: str
     document_type: PPRType
     jobs: list[Job]
+
+
+class FactDetectionOut(BaseModel):
+    """One detector observation retained for a persisted project fact."""
+
+    id: int
+    equipment_name: str
+    bbox: tuple[float, float, float, float]
+
+
+class FactOut(BaseModel):
+    """Traceable frame fact with its detections and original-media URL."""
+
+    id: int
+    project_id: int
+    captured_at: datetime
+    detections: list[FactDetectionOut]
+    image_url: str

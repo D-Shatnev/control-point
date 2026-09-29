@@ -1,5 +1,6 @@
 """Public API composition and route-contract smoke tests."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from control_point.api import create_app
 from control_point.api.routers import project as project_router_module
 from control_point.application.documents import InvalidDocumentInputError
 from control_point.main import app
+from control_point.storage import Fact, FactDetection, FactWithDetections, StoredImage
 
 
 def test_api_factory_exposes_project_routes() -> None:
@@ -85,3 +87,44 @@ def test_document_endpoint_returns_a_validation_error_from_the_application_workf
 
     assert response.status_code == 422
     assert response.json() == {"detail": "calendar_file must be a CSV file"}
+
+
+def test_project_facts_endpoint_exposes_detections_and_media_trace(monkeypatch) -> None:
+    """Stored facts are available to explain the dashboard's source observations."""
+    captured_at = datetime(2026, 1, 1, 9, tzinfo=UTC)
+    fact = FactWithDetections(
+        fact=Fact(id=11, project_id=123, captured_at=captured_at),
+        image=StoredImage(media_type="image/jpeg", content=b"image"),
+        detections=[
+            FactDetection(
+                id=12,
+                fact_id=11,
+                equipment_name="excavator",
+                bbox=(1.0, 2.0, 3.0, 4.0),
+            )
+        ],
+    )
+    monkeypatch.setattr(project_router_module.ProjectService, "get_project", lambda _project_id: object())
+    monkeypatch.setattr(project_router_module.ProjectService, "list_facts", lambda _project_id: [fact.fact])
+    monkeypatch.setattr(project_router_module.ProjectService, "get_project_fact", lambda *_ids: fact)
+    monkeypatch.setattr(project_router_module.ProjectService, "get_project_fact_image", lambda *_ids: fact.image)
+    client = TestClient(create_app())
+
+    facts_response = client.get("/api/projects/123/facts")
+    image_response = client.get("/api/projects/123/facts/11/image")
+
+    assert facts_response.status_code == 200
+    assert facts_response.json() == [
+        {
+            "id": 11,
+            "project_id": 123,
+            "captured_at": "2026-01-01T09:00:00Z",
+            "detections": [
+                {"id": 12, "equipment_name": "excavator", "bbox": [1.0, 2.0, 3.0, 4.0]},
+            ],
+            "image_url": "/api/projects/123/facts/11/image",
+        }
+    ]
+    assert image_response.status_code == 200
+    assert image_response.headers["content-type"] == "image/jpeg"
+    assert image_response.content == b"image"
