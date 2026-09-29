@@ -49,9 +49,28 @@ def test_generate_skips_rag_for_an_unmapped_calendar_work_and_uses_vlm(tmp_path:
         {
             "tasks": [
                 {
-                    "name": "Generated task",
+                    "name": "Generated task one",
                     "unit": "м²",
-                    "allocations": [],
+                    "allocations": [
+                        {
+                            "resource_name": "Bulldozer",
+                            "resource_kind": "machinery",
+                            "unit": "маш.-час",
+                            "quantity": 16,
+                        }
+                    ],
+                },
+                {
+                    "name": "Generated task two",
+                    "unit": "м²",
+                    "allocations": [
+                        {
+                            "resource_name": "Loader",
+                            "resource_kind": "machinery",
+                            "unit": "маш.-час",
+                            "quantity": 24,
+                        }
+                    ],
                 }
             ]
         }
@@ -66,7 +85,15 @@ def test_generate_skips_rag_for_an_unmapped_calendar_work_and_uses_vlm(tmp_path:
     ppr = generator.generate(write_calendar(tmp_path))
 
     assert ppr.jobs[0].matched_catalog_code is None
-    assert ppr.jobs[0].tasks[0].name == "Generated task"
+    assert ppr.jobs[0].tasks[0].name == "Generated task one"
+    assert ppr.jobs[0].tasks[0].start_datetime == ppr.jobs[0].start_datetime
+    assert ppr.jobs[0].tasks[0].stop_datetime == ppr.jobs[0].start_datetime.replace(day=6)
+    assert ppr.jobs[0].tasks[0].allocations[0].start_datetime == ppr.jobs[0].tasks[0].start_datetime
+    assert ppr.jobs[0].tasks[0].allocations[0].stop_datetime == ppr.jobs[0].tasks[0].stop_datetime
+    assert ppr.jobs[0].tasks[1].start_datetime == ppr.jobs[0].tasks[0].stop_datetime
+    assert ppr.jobs[0].tasks[1].stop_datetime == ppr.jobs[0].stop_datetime
+    assert ppr.jobs[0].tasks[1].allocations[0].start_datetime == ppr.jobs[0].tasks[1].start_datetime
+    assert ppr.jobs[0].tasks[1].allocations[0].stop_datetime == ppr.jobs[0].tasks[1].stop_datetime
     assert not searcher.calls
     assert len(client.prompts) == 1
 

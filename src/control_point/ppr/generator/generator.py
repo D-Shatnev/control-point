@@ -132,6 +132,7 @@ class PPRGenerator:
 
             else:
                 job.tasks = self.generate_tasks_for_job(job, site_context)
+                self._allocate_job_time(job)
 
         ppr = PPR(
             document_type=PPRType.PARTIAL,
