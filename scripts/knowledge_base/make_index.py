@@ -1,175 +1,76 @@
+"""Build the deterministic Qdrant index consumed by control_point.rag.Searcher."""
+
+from __future__ import annotations
+
+import argparse
 import json
-import re
+import logging
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
-from qdrant_client import QdrantClient
-from qdrant_client.models import (
-    Distance,
-    VectorParams,
-    PointStruct,
-    PayloadSchemaType,
-)
-from sentence_transformers import SentenceTransformer
-from control_point.constants import EMBED_MODEL, QDRANT_HOST, QDRANT_PORT, JOBS_COLLECTION, JOB_HEADERS_COLLECTION
+from control_point.rag import RagIndexBuilder, get_rag_settings
+from control_point.rag.errors import RagError
+
+LOGGER = logging.getLogger(__name__)
 
 
-QDRANT_TIMEOUT = 60
-BATCH_SIZE = 64
-
-model = SentenceTransformer(EMBED_MODEL)
-EMBED_DIM = model.get_embedding_dimension()
-
-client = QdrantClient(
-    host=QDRANT_HOST,
-    port=QDRANT_PORT,
-    timeout=QDRANT_TIMEOUT,
-)
-
-
-def normalize(text: str) -> str:
-    text = re.sub(r"\[[^\]]+\]", "", text)
-    text = text.lower()
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+def load_jobs(base_dir: Path) -> list[dict[str, Any]]:
+    """Load every generated jobs JSON file in deterministic filename order."""
+    jobs: list[dict[str, Any]] = []
+    for json_path in sorted(base_dir.glob("jobs_*.json")):
+        with json_path.open(encoding="utf-8") as source:
+            document = json.load(source)
+        if not isinstance(document, list) or not all(isinstance(item, dict) for item in document):
+            raise ValueError(f"{json_path} must contain a JSON array of job objects")
+        jobs.extend(document)
+        LOGGER.info("Loaded %s jobs from %s", len(document), json_path.name)
+    return jobs
 
 
-def load_json(path: str) -> list[dict]:
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+def build_index(base_dir: Path, *, replace: bool) -> tuple[int, int]:
+    """Load source jobs and build one collision-free index generation."""
+    jobs = load_jobs(base_dir)
+    builder = RagIndexBuilder(get_rag_settings())
+    documents = builder.build(jobs, replace=replace)
+    return len(documents.headers), len(documents.leaves)
 
 
-def split_path(name: str) -> list[str]:
-    name = re.sub(r"^\[[^\]]+\]\s*", "", name)
-    return [p.strip() for p in name.split(" / ") if p.strip()]
-
-
-def setup_collections():
-    # листья
-    if client.collection_exists(JOBS_COLLECTION):
-        client.delete_collection(JOBS_COLLECTION)
-    client.create_collection(
-        collection_name=JOBS_COLLECTION,
-        vectors_config=VectorParams(size=EMBED_DIM, distance=Distance.COSINE),
-    )
-    client.create_payload_index(JOBS_COLLECTION, "name", PayloadSchemaType.KEYWORD)
-
-    # заголовки
-    if client.collection_exists(JOB_HEADERS_COLLECTION):
-        client.delete_collection(JOB_HEADERS_COLLECTION)
-    client.create_collection(
-        collection_name=JOB_HEADERS_COLLECTION,
-        vectors_config=VectorParams(size=EMBED_DIM, distance=Distance.COSINE),
-    )
-    client.create_payload_index(JOB_HEADERS_COLLECTION, "name", PayloadSchemaType.KEYWORD)
-
-    print("Коллекции и payload-индексы созданы.")
-
-
-def ingest(jobs: list[dict]):
-    # --- id-мапы ---
-    leaf_id_map: dict[str, int] = {}
-    header_id_map: dict[str, int] = {}
-
-    leaf_points: list[PointStruct] = []
-    header_points: list[PointStruct] = []
-    seen_headers: set[int] = set()
-
-    def get_leaf_id(name: str) -> int:
-        key = normalize(name)
-        if key not in leaf_id_map:
-            leaf_id_map[key] = len(leaf_id_map) + 1
-        return leaf_id_map[key]
-
-    def get_header_id(name: str) -> int:
-        key = normalize(name)
-        if key not in header_id_map:
-            header_id_map[key] = len(header_id_map) + 1
-        return header_id_map[key]
-
-    print(f"Всего jobs: {len(jobs)}")
-    for i, job in enumerate(jobs, 1):
-        if i % 500 == 0 or i == len(jobs):
-            print(f"  обработка {i}/{len(jobs)}...")
-
-        path = split_path(job["name"])
-        if not path:
-            continue
-
-        # --- заголовки (все уровни, кроме последнего) ---
-        for level, h_name in enumerate(path[:-1]):
-            h_id = get_header_id(h_name)
-            if h_id in seen_headers:
-                continue
-            seen_headers.add(h_id)
-
-            vec = model.encode(normalize(h_name), normalize_embeddings=True).tolist()
-            header_points.append(PointStruct(
-                id=h_id,
-                vector=vec,
-                payload={
-                    "name": normalize(h_name),
-                    "level": level,
-                },
-            ))
-
-        # --- лист ---
-        leaf_name = path[-1]
-        leaf_id = get_leaf_id(leaf_name)
-        ancestor_ids = [get_header_id(h) for h in path[:-1]]
-
-        vec = model.encode(normalize(leaf_name), normalize_embeddings=True).tolist()
-        leaf_points.append(PointStruct(
-            id=leaf_id,
-            vector=vec,
-            payload={
-                "name": normalize(leaf_name),
-                "code": job.get("matched_catalog_code"),
-                "full_name": job.get("name"),
-                "ancestor_ids": ancestor_ids,
-                "tasks": job.get("tasks", []),
-            },
-        ))
-
-    print(f"Заголовков: {len(header_points)}, листьев: {len(leaf_points)}")
-
-    def upsert_in_batches(coll: str, points: list[PointStruct]):
-        total = len(points)
-        for start in range(0, total, BATCH_SIZE):
-            end = min(start + BATCH_SIZE, total)
-            batch = points[start:end]
-            client.upsert(coll, points=batch)
-            print(f"  {coll}: {end}/{total}")
-
-    upsert_in_batches(JOB_HEADERS_COLLECTION, header_points)
-    upsert_in_batches(JOBS_COLLECTION, leaf_points)
-    print("Готово.")
-
-
-if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Загрузка работ из JSON в Qdrant")
+def parse_args(arguments: Iterable[str] | None = None) -> argparse.Namespace:
+    """Parse the source directory and explicit destructive-rebuild permission."""
+    parser = argparse.ArgumentParser(description="Build the construction-norm Qdrant index")
     parser.add_argument(
         "base_dir",
         nargs="?",
-        default="./storage/base",
-        help="Папка с файлами jobs_*.json (по умолчанию ./storage/base)",
+        type=Path,
+        default=Path("./storage/base"),
+        help="Directory containing generated jobs_*.json files",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="Explicitly delete and rebuild existing Qdrant collections",
+    )
+    return parser.parse_args(arguments)
 
-    base_dir = Path(args.base_dir)
-    if not base_dir.is_dir():
-        print(f"Папка не найдена: {base_dir}")
-        raise SystemExit(1)
 
-    all_jobs: list[dict] = []
+def main(arguments: Iterable[str] | None = None) -> int:
+    """Build the index and return a process status without hiding failure details."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    arguments = parse_args(arguments)
+    if not arguments.base_dir.is_dir():
+        LOGGER.error("Source directory does not exist: %s", arguments.base_dir)
+        return 1
 
-    for json_file in sorted(base_dir.glob("jobs_*.json")):
-        jobs = load_json(str(json_file))
-        print(f"{json_file.name}: {len(jobs)} jobs")
-        all_jobs.extend(jobs)
+    try:
+        header_count, leaf_count = build_index(arguments.base_dir, replace=arguments.replace)
+    except (OSError, ValueError, RagError) as error:
+        LOGGER.error("RAG index build failed: %s", error)
+        return 1
 
-    print(f"Всего загружено: {len(all_jobs)} jobs")
+    LOGGER.info("RAG index completed: %s headers, %s leaves", header_count, leaf_count)
+    return 0
 
-    setup_collections()
-    ingest(all_jobs)
+
+if __name__ == "__main__":
+    raise SystemExit(main())
