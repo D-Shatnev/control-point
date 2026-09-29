@@ -20,9 +20,7 @@ class PPRStageMappingError(ValueError):
 def job_to_stage_draft(job: Job) -> StageDraft:
     """Map one dated PPR job to the stage persistence contract."""
     if job.start_datetime is None or job.stop_datetime is None:
-        raise PPRStageMappingError(
-            f"Job {job.name!r} cannot become a project stage without start and stop datetimes"
-        )
+        raise PPRStageMappingError(f"Job {job.name!r} cannot become a project stage without start and stop datetimes")
     hours: dict[str, float] = {}
     for task in job.tasks:
         for alloc in task.allocations:
