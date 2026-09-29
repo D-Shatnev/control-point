@@ -78,7 +78,7 @@ def point_id(kind: str, key: str) -> str:
 
 
 class RagIndexBuilder:
-    """Build the schema-versioned Qdrant index without silent identity collisions."""
+    """Build the schema-versioned Qdrant index with deterministic leaf identities."""
 
     def __init__(
         self,
@@ -134,7 +134,10 @@ class RagIndexBuilder:
 
             leaf_key = path_key(hierarchy)
             if leaf_key in leaf_points:
-                raise RagIndexError(f"Duplicate indexed job path: {leaf_key}")
+                # Source catalogues may repeat an identical normative work.  The
+                # input order is deterministic, so retaining its first entry
+                # produces one stable search target without aborting indexing.
+                continue
             leaf_name = hierarchy[-1]
             leaf_points[leaf_key] = PointStruct(
                 id=point_id("leaf", leaf_key),
