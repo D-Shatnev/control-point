@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from control_point.ppr.models import Job, ResourceKind, Units
+from control_point.equipment_matcher import match_equipment_class
 
 
 _EQUIPMENT_UNITS = (Units.MAN_HOUR, Units.MACH_HOUR)
@@ -22,17 +23,15 @@ def job_to_stage_draft(job: Job) -> StageDraft:
                 continue
             if alloc.unit not in _EQUIPMENT_UNITS:
                 continue
+            eq_class = match_equipment_class(alloc.resource_name)
+            if eq_class is None:
+                continue
             value = alloc.quantity if alloc.quantity is not None else _DEFAULT_MACHINE_HOURS
             if value == 0:
                 continue
-            hours[alloc.resource_name] = hours.get(alloc.resource_name, 0.0) + value
-
-    return (
-        job.name,
-        job.start_datetime.date(),
-        job.stop_datetime.date(),
-        hours,
-    )
+            key = eq_class.value
+            hours[key] = hours.get(key, 0.0) + value
+    return (job.name, job.start_datetime.date(), job.stop_datetime.date(), hours)
 
 
 def jobs_to_stage_drafts(jobs: list[Job]) -> list[StageDraft]:

@@ -152,7 +152,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "base_dir",
         nargs="?",
-        default="./storage/base",
+        default="./scripts/knowledge_base/base",
         help="Папка с файлами jobs_*.json (по умолчанию ./storage/base)",
     )
     args = parser.parse_args()
