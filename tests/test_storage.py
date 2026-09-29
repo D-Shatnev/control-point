@@ -1,0 +1,180 @@
+"""Tests for the SQLite control point storage API."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, time
+from pathlib import Path
+
+import pytest
+
+from control_point.storage import ControlPointStorage, FactDetectionInput, WorkingHours
+
+PROJECT_ADDRESS = "1 Construction Street"
+
+
+@pytest.fixture
+def storage(tmp_path: Path) -> ControlPointStorage:
+    """Create isolated storage backed by a temporary SQLite file."""
+    return ControlPointStorage(tmp_path / "control-point.sqlite3")
+
+
+def test_project_round_trip_and_update(storage: ControlPointStorage) -> None:
+    """Persist project metadata, JSON context, and working hours through the public API."""
+    project = storage.create_project(
+        "Construction site",
+        PROJECT_ADDRESS,
+        WorkingHours(time(8), time(17, 30)),
+        '{"access_restriction": "Important"}',
+    )
+
+    updated = storage.update_project(
+        project.id,
+        name="Updated site",
+        address="2 Updated Street",
+        context_json='{"access_restriction": "Updated"}',
+    )
+
+    assert updated.name == "Updated site"
+    assert updated.address == "2 Updated Street"
+    assert updated.working_hours == WorkingHours(time(8), time(17, 30))
+    assert updated.context_json == '{"access_restriction": "Updated"}'
+    assert updated.created_at == project.created_at
+    assert storage.get_project(project.id) == updated
+
+
+def test_project_rejects_invalid_required_metadata(storage: ControlPointStorage) -> None:
+    """Reject an empty address and malformed structured context before persistence."""
+    with pytest.raises(ValueError, match="address"):
+        storage.create_project("Construction site", "   ")
+    with pytest.raises(ValueError, match="context_json"):
+        storage.create_project("Construction site", PROJECT_ADDRESS, context_json="not json")
+
+
+def test_context_images_store_and_return_blob_content(storage: ControlPointStorage) -> None:
+    """Store context images as SQLite BLOB values."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    image = storage.add_context_image(project.id, b"image-data", "image/jpeg")
+
+    assert storage.get_context_image(image.id) == image
+    assert storage.list_context_images(project.id) == [image]
+
+
+def test_stage_equipment_hours_are_upserted_and_must_be_positive(storage: ControlPointStorage) -> None:
+    """Keep one positive machine-hour value per stage and equipment type."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    stage = storage.create_stage(project.id, "Excavation", date(2024, 3, 1), date(2024, 3, 20))
+
+    storage.set_stage_equipment_hours(stage.id, "excavator", 12.5)
+    updated = storage.set_stage_equipment_hours(stage.id, "excavator", 15.0)
+
+    assert storage.list_stage_equipment_hours(stage.id) == [updated]
+    with pytest.raises(ValueError, match="greater than zero"):
+        storage.set_stage_equipment_hours(stage.id, "dump_truck", 0)
+
+
+def test_update_stage_validates_resulting_date_interval(storage: ControlPointStorage) -> None:
+    """Reject an update that would reverse a stage date interval."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    stage = storage.create_stage(project.id, "Excavation", date(2024, 3, 1), date(2024, 3, 20))
+
+    with pytest.raises(ValueError, match="must not be later"):
+        storage.update_stage(stage.id, planned_start_date=date(2024, 3, 21))
+
+
+def test_fact_is_immutable_and_keeps_image_and_detections(storage: ControlPointStorage) -> None:
+    """Atomically persist a fact image and its immutable detection snapshot."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    captured_at = datetime(2024, 3, 20, 12, 30, tzinfo=UTC)
+    fact = storage.create_fact(
+        project.id,
+        captured_at,
+        b"fact-image",
+        "image/png",
+        [FactDetectionInput("excavator", (1.0, 2.0, 30.0, 40.0))],
+    )
+
+    stored = storage.get_fact(fact.id)
+
+    assert stored.fact == fact
+    assert stored.image.content == b"fact-image"
+    assert stored.image.media_type == "image/png"
+    assert [(item.equipment_name, item.bbox) for item in stored.detections] == [
+        ("excavator", (1.0, 2.0, 30.0, 40.0))
+    ]
+
+
+def test_fact_on_stage_end_date_is_returned_for_stage(storage: ControlPointStorage) -> None:
+    """Treat both planned stage boundaries as inclusive calendar dates."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    stage = storage.create_stage(project.id, "Excavation", date(2024, 3, 1), date(2024, 3, 20))
+    fact = storage.create_fact(
+        project.id,
+        datetime(2024, 3, 20, 23, 59, tzinfo=UTC),
+        b"fact-image",
+        "image/jpeg",
+        [],
+    )
+
+    assert [item.fact for item in storage.list_facts_for_stage(stage.id)] == [fact]
+
+
+def test_deleting_fact_cascades_to_detections(storage: ControlPointStorage) -> None:
+    """Remove detection rows together with their immutable parent fact."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    fact = storage.create_fact(
+        project.id,
+        datetime(2024, 3, 20, 12, tzinfo=UTC),
+        b"fact-image",
+        "image/jpeg",
+        [FactDetectionInput("excavator", (1.0, 2.0, 30.0, 40.0))],
+    )
+
+    storage.delete_fact(fact.id)
+
+    with pytest.raises(KeyError, match="fact"):
+        storage.get_fact(fact.id)
+    with pytest.raises(KeyError, match="fact"):
+        storage.list_fact_detections(fact.id)
+
+
+def test_deleting_project_cascades_to_all_dependent_data(storage: ControlPointStorage) -> None:
+    """Remove stages, BLOB content, facts, and detections with a project."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    image = storage.add_context_image(project.id, b"context-image", "image/jpeg")
+    stage = storage.create_stage(project.id, "Excavation", date(2024, 3, 1), date(2024, 3, 20))
+    storage.set_stage_equipment_hours(stage.id, "excavator", 8.0)
+    fact = storage.create_fact(
+        project.id,
+        datetime(2024, 3, 20, 12, tzinfo=UTC),
+        b"fact-image",
+        "image/jpeg",
+        [],
+    )
+
+    storage.delete_project(project.id)
+
+    callbacks = (
+        lambda: storage.get_context_image(image.id),
+        lambda: storage.get_stage(stage.id),
+        lambda: storage.get_fact(fact.id),
+    )
+    for callback in callbacks:
+        with pytest.raises(KeyError):
+            callback()
+
+
+def test_fact_creation_rejects_naive_timestamp_and_invalid_bbox(storage: ControlPointStorage) -> None:
+    """Reject invalid fact data before any partial storage occurs."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        storage.create_fact(project.id, datetime(2024, 3, 20, 12), b"image", "image/jpeg", [])
+    with pytest.raises(ValueError, match="minimum coordinates"):
+        storage.create_fact(
+            project.id,
+            datetime(2024, 3, 20, 12, tzinfo=UTC),
+            b"image",
+            "image/jpeg",
+            [FactDetectionInput("excavator", (2.0, 2.0, 1.0, 3.0))],
+        )
+    assert storage.list_facts(project.id) == []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from inspect import signature
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -9,6 +10,14 @@ import numpy as np
 import pytest
 
 from control_point.detector import Detection, YOLODetector
+
+
+def test_default_checkpoint_is_portable() -> None:
+    """Use the checkpoint whose serialized model class has a stable import path."""
+    assert (
+        signature(YOLODetector).parameters["model_path"].default
+        == "data/models/yolo/construction_equipment_detector_best_portable.pt"
+    )
 
 
 def test_detect_returns_plain_detection_data() -> None:
