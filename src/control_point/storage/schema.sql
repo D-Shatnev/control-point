@@ -1,11 +1,12 @@
 CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-    address TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    address TEXT NOT NULL CHECK (length(trim(address)) > 0),
     working_day_start TEXT,
     working_day_end TEXT,
-    context_json TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    context_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (json_valid(context_json)),
     CHECK (
         (working_day_start IS NULL AND working_day_end IS NULL)
         OR (working_day_start IS NOT NULL AND working_day_end IS NOT NULL)
@@ -17,8 +18,9 @@ CREATE TABLE IF NOT EXISTS project_documents (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-    document_type TEXT NOT NULL
-    jobs TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(jobs))
+    document_type TEXT NOT NULL,
+    jobs TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(jobs) AND json_type(jobs) = 'array')
 );
 
 CREATE TABLE IF NOT EXISTS project_stages (

@@ -7,6 +7,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
+from control_point.constants import DB_PATH
+
 
 class Database:
     """Create configured SQLite connections for the control point storage."""
@@ -41,3 +43,12 @@ class Database:
             raise
         finally:
             connection.close()
+
+def get_db() -> Database:
+    """Return a database access object"""
+    if hasattr(get_db, "cache"):
+        return get_db.cache
+    db = Database(DB_PATH)
+    db.initialize()
+    get_db.cache = db
+    return db

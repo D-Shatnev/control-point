@@ -19,3 +19,8 @@ JOB_HEADERS_COLLECTION = "job_headers"
 JOBS_CATALOG_PATH = Path("./useful_files/jobs_catalog.csv")
 
 TABLES_DETECTOR_DEVICE = "cpu"
+
+DB_PATH = Path("data/db/control_point.db")
+
+INPUT_DATA_DIR = Path("data/input")
+OUTPUT_DATA_DIR = Path("data/output")

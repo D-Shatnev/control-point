@@ -160,6 +160,7 @@ class Allocation(UnitMixin, Temporal):
     resource_name: str
     resource_kind: ResourceKind
     quantity: float | None = None
+    standard: float | None = None
     unit: UnitField
 
 

@@ -246,6 +246,7 @@ def recalculate_job(
                         resource_name=a.resource_name,
                         resource_kind=a.resource_kind,
                         quantity=a.quantity,
+                        standard=a.standard,
                         unit=a.unit,
                         start_datetime=a.start_datetime,
                         stop_datetime=a.stop_datetime
@@ -266,8 +267,11 @@ def recalculate_job(
             Allocation(
                 resource_name=a.resource_name,
                 resource_kind=a.resource_kind,
-                quantity=(a.quantity * k) if a.quantity is not None else None,
+                quantity=(a.standard * k) if a.standard is not None else None,
+                standard=a.standard,
                 unit=a.unit,
+                start_datetime=a.start_datetime,
+                stop_datetime=a.stop_datetime
             )
             for a in task.allocations
         ]
@@ -279,6 +283,8 @@ def recalculate_job(
             measure_multiplier=task.measure_multiplier,
             sequence_order=task.sequence_order,
             allocations=new_allocations,
+            start_datetime=task.start_datetime,
+            stop_datetime=task.stop_datetime
         ))
 
     return Job(
