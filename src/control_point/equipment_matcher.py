@@ -1,127 +1,171 @@
 from __future__ import annotations
 
+import unicodedata
+
+import pymorphy3
+
 from control_point.equipment import EquipmentClass
 
 
-# Каждое правило: (подстрока в нормализованном виде, класс).
-# Порядок = приоритет. Первое совпадение выигрывает.
-_RULES: list[tuple[str, EquipmentClass]] = [
-    # --- Специфичные сначала (составные) ---
-    ("экскаватор погрузчик", EquipmentClass.BACKHOE_LOADER),
-    ("экскаваторы погрузчики", EquipmentClass.BACKHOE_LOADER),
-    ("backhoe loader", EquipmentClass.BACKHOE_LOADER),
+# ---------- Лемматизация ----------
 
-    ("кран манипулятор", EquipmentClass.CRANE_MANIPULATOR),
-    ("краны манипуляторы", EquipmentClass.CRANE_MANIPULATOR),
-    ("crane manipulator", EquipmentClass.CRANE_MANIPULATOR),
+_morph = pymorphy3.MorphAnalyzer()
 
-    ("автобетоносмеситель", EquipmentClass.MIXER_TRUCK),
-    ("автобетоносмесители", EquipmentClass.MIXER_TRUCK),
 
-    ("автобетононасос", EquipmentClass.CONCRETE_PUMP_TRUCK),
-    ("автобетононасосы", EquipmentClass.CONCRETE_PUMP_TRUCK),
+def _is_cyrillic(word: str) -> bool:
+    """True, если слово состоит из кириллических букв."""
+    return any(
+        "CYRILLIC" in unicodedata.name(ch, "")
+        for ch in word
+    )
 
-    ("башенный кран", EquipmentClass.STATIC_CRANE),
-    ("краны башенные", EquipmentClass.STATIC_CRANE),
-    ("кран башенный", EquipmentClass.STATIC_CRANE),
 
-    ("вилочный погрузчик", EquipmentClass.FORKLIFT),
-    ("автопогрузчик вилочный", EquipmentClass.FORKLIFT),
-    ("автопогрузчики вилочные", EquipmentClass.FORKLIFT),
-    ("погрузчик вилочный", EquipmentClass.FORKLIFT),
-
-    ("мини погрузчик", EquipmentClass.COMPACT_LOADER),
-    ("compact loader", EquipmentClass.COMPACT_LOADER),
-
-    ("трубоукладчик", EquipmentClass.LOADER),
-
-    # --- Краны (после специфичных) ---
-    ("кран на автомобильном ходу", EquipmentClass.MOBILE_CRANE),
-    ("краны на автомобильном ходу", EquipmentClass.MOBILE_CRANE),
-    ("кран на пневмоколесном ходу", EquipmentClass.MOBILE_CRANE),
-    ("краны на пневмоколесном ходу", EquipmentClass.MOBILE_CRANE),
-    ("кран на специальном шасси", EquipmentClass.MOBILE_CRANE),
-    ("краны на специальном шасси", EquipmentClass.MOBILE_CRANE),
-    ("автокран", EquipmentClass.MOBILE_CRANE),
-    ("автокраны", EquipmentClass.MOBILE_CRANE),
-    ("кран на гусеничном ходу", EquipmentClass.MOBILE_CRANE),
-    ("краны на гусеничном ходу", EquipmentClass.MOBILE_CRANE),
-    ("кран на железнодорожном ходу", EquipmentClass.MOBILE_CRANE),
-
-    # --- Земляные ---
-    ("экскаватор", EquipmentClass.EXCAVATOR),
-    ("экскаваторы", EquipmentClass.EXCAVATOR),
-    ("excavator", EquipmentClass.EXCAVATOR),
-
-    ("бульдозер", EquipmentClass.BULLDOZER),
-    ("бульдозеры", EquipmentClass.BULLDOZER),
-    ("bulldozer", EquipmentClass.BULLDOZER),
-
-    ("автогрейдер", EquipmentClass.GRADER),
-    ("автогрейдеры", EquipmentClass.GRADER),
-    ("грейдер", EquipmentClass.GRADER),
-    ("грейдеры", EquipmentClass.GRADER),
-
-    # --- Катки ---
-    ("каток", EquipmentClass.ROLLER),
-    ("катки", EquipmentClass.ROLLER),
-    ("roller", EquipmentClass.ROLLER),
-
-    # --- Самосвалы ---
-    ("самосвал", EquipmentClass.DUMP_TRUCK),
-    ("самосвалы", EquipmentClass.DUMP_TRUCK),
-    ("dump truck", EquipmentClass.DUMP_TRUCK),
-
-    # --- Погрузчики (после вилочных/мини) ---
-    ("погрузчик", EquipmentClass.LOADER),
-    ("погрузчики", EquipmentClass.LOADER),
-    ("loader", EquipmentClass.LOADER),
-
-    # --- Буровые / свайные ---
-    ("установка свайно буровая", EquipmentClass.DRILLING_PILE_RIG),
-    ("установки свайно буровые", EquipmentClass.DRILLING_PILE_RIG),
-    ("установка для устройства буронабивных свай", EquipmentClass.DRILLING_PILE_RIG),
-    ("установки буровые для бурения скважин под сваи", EquipmentClass.DRILLING_PILE_RIG),
-    ("копер", EquipmentClass.DRILLING_PILE_RIG),
-    ("копры", EquipmentClass.DRILLING_PILE_RIG),
-
-    # --- Грузовые с прицепом ---
-    ("полуприцеп", EquipmentClass.CARGO_TRUCK_TRAILER),
-    ("полуприцепы", EquipmentClass.CARGO_TRUCK_TRAILER),
-    ("тягач седельный", EquipmentClass.CARGO_TRUCK_TRAILER),
-    ("тягачи седельные", EquipmentClass.CARGO_TRUCK_TRAILER),
-]
+def _lemmatize_word(word: str) -> str:
+    """Привести русское слово к начальной форме; латиницу/цифры не трогать."""
+    if not _is_cyrillic(word):
+        return word
+    return _morph.parse(word)[0].normal_form
 
 
 def _normalize(name: str) -> str:
-    """Lower-case, ё→е, дефисы/подчёркивания → пробел, сжать пробелы."""
-    return " ".join(
+    """Lower-case, ё→е, дефисы/подчёркивания/запятые → пробел, лемматизация."""
+    cleaned = (
         name.strip()
         .lower()
         .replace("ё", "е")
         .replace("_", " ")
         .replace("-", " ")
-        .split()
+        .replace(",", " ")
     )
+    return " ".join(_lemmatize_word(w) for w in cleaned.split())
 
 
-# Предрасчёт нормализованных правил с сохранением порядка.
+# ---------- Исключения ----------
+# Проверяются ДО правил. Если совпало — возвращаем None.
+# Это навесное оборудование и НЕ-целевые краны.
+_EXCLUDE_PATTERNS: tuple[str, ...] = (
+    "на базе экскаватор",
+    "на базе трактор",
+    "на базе кран",
+    "на базе автомобиль",
+    "на базе шасси",
+    "кран мостовой",
+    "кран козловой",
+    "кран полукозловой",
+    "кран портальный",
+    "кран консольный",
+    "кран подвесной",
+    "кран шахтный",
+    "кран укладочный",
+)
+
+
+# ---------- Правила ----------
+# ВАЖНО: порядок = приоритет. Специфичные раньше общих.
+# Формулировки — в лемматизированной форме (после pymorphy3).
+_RULES: list[tuple[str, EquipmentClass]] = [
+    # --- Составные: экскаватор-погрузчик ---
+    ("экскаватор погрузчик", EquipmentClass.BACKHOE_LOADER),
+    ("backhoe loader", EquipmentClass.BACKHOE_LOADER),
+
+    # --- Составные: краны ---
+    ("кран манипулятор", EquipmentClass.CRANE_MANIPULATOR),
+    ("crane manipulator", EquipmentClass.CRANE_MANIPULATOR),
+
+    ("башенный кран", EquipmentClass.STATIC_CRANE),
+    ("кран башенный", EquipmentClass.STATIC_CRANE),
+
+    ("кран на автомобильный ход", EquipmentClass.MOBILE_CRANE),
+    ("кран на пневмоколесный ход", EquipmentClass.MOBILE_CRANE),
+    ("кран на гусеничный ход", EquipmentClass.MOBILE_CRANE),
+    ("кран на железнодорожный ход", EquipmentClass.MOBILE_CRANE),
+    ("кран на специальный шасси", EquipmentClass.MOBILE_CRANE),
+    ("кран на короткобазовый шасси", EquipmentClass.MOBILE_CRANE),
+    ("автокран", EquipmentClass.MOBILE_CRANE),
+
+    # --- Составные: погрузчики ---
+    ("вилочный погрузчик", EquipmentClass.FORKLIFT),
+    ("автопогрузчик вилочный", EquipmentClass.FORKLIFT),
+    ("погрузчик вилочный", EquipmentClass.FORKLIFT),
+    ("forklift", EquipmentClass.FORKLIFT),
+
+    ("мини погрузчик", EquipmentClass.COMPACT_LOADER),
+    ("compact loader", EquipmentClass.COMPACT_LOADER),
+
+    # --- Бетон ---
+    ("автобетоносмеситель", EquipmentClass.MIXER_TRUCK),
+    ("автобетононасос", EquipmentClass.CONCRETE_PUMP_TRUCK),
+
+    # --- Земляные ---
+    ("экскаватор", EquipmentClass.EXCAVATOR),
+    ("excavator", EquipmentClass.EXCAVATOR),
+
+    ("бульдозер", EquipmentClass.BULLDOZER),
+    ("bulldozer", EquipmentClass.BULLDOZER),
+
+    ("автогрейдер", EquipmentClass.GRADER),
+    ("грейдер", EquipmentClass.GRADER),
+    ("grader", EquipmentClass.GRADER),
+
+    ("каток", EquipmentClass.ROLLER),
+    ("roller", EquipmentClass.ROLLER),
+
+    # --- Транспорт ---
+    ("самосвал", EquipmentClass.DUMP_TRUCK),
+    ("dump truck", EquipmentClass.DUMP_TRUCK),
+
+    ("тягач седельный", EquipmentClass.CARGO_TRUCK_TRAILER),
+    ("тягач", EquipmentClass.CARGO_TRUCK_TRAILER),
+    ("полуприцеп", EquipmentClass.CARGO_TRUCK_TRAILER),
+    ("прицеп", EquipmentClass.CARGO_TRUCK_TRAILER),
+
+    # --- Погрузчики (после вилочных/мини) ---
+    ("погрузчик", EquipmentClass.LOADER),
+    ("трубоукладчик", EquipmentClass.LOADER),
+    ("loader", EquipmentClass.LOADER),
+
+    # --- Буровые / свайные ---
+    ("установка свайно буровая", EquipmentClass.DRILLING_PILE_RIG),
+    ("установка для устройства буронабивной сваи", EquipmentClass.DRILLING_PILE_RIG),
+    ("установка буровая для бурения скважины под сваи", EquipmentClass.DRILLING_PILE_RIG),
+    ("копер", EquipmentClass.DRILLING_PILE_RIG),
+]
+
+
+# ---------- Предрасчёт нормализованных форм ----------
+
 _NORMALIZED_RULES: list[tuple[str, EquipmentClass]] = [
     (_normalize(pattern), cls) for pattern, cls in _RULES
 ]
 
+_NORMALIZED_EXCLUDES: tuple[str, ...] = tuple(
+    _normalize(pattern) for pattern in _EXCLUDE_PATTERNS
+)
+
+
+# ---------- Публичная функция ----------
 
 def match_equipment_class(name: str) -> EquipmentClass | None:
     """Свободное название техники → EquipmentClass или None.
 
-    Пробегает по упорядоченным правилам и возвращает класс первого
-    правила, чья подстрока найдена в нормализованном названии.
+    Порядок:
+    1. Нормализация (lower, ё→е, дефисы → пробел, лемматизация).
+    2. Исключения (навесное оборудование, мостовые/козловые краны).
+    3. Упорядоченные правила (первое совпадение выигрывает).
     """
+    if not name or not name.strip():
+        return None
+
     normalized = _normalize(name)
     if not normalized:
         return None
 
+    for pattern in _NORMALIZED_EXCLUDES:
+        if pattern in normalized:
+            return None
+
     for pattern, cls in _NORMALIZED_RULES:
         if pattern in normalized:
             return cls
+
     return None
