@@ -31,9 +31,11 @@ class Detection:
 class YOLODetector:
     """Load a YOLO model once and run warm inference on NumPy images."""
 
+    # Pylint's generic threshold does not fit the stable public inference API.
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
     def __init__(
         self,
-        model_path: str | Path = "data/models/yolo/best.pt",
+        model_path: str | Path = "data/models/yolo/construction_equipment_detector_best_portable.pt",
         device: str = "cuda:0",
         conf_threshold: float = 0.25,
         imgsz: int | None = None,
