@@ -25,13 +25,13 @@ class ObjectProfile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # --- Участок ---
-    site_length_m: float = Field(gt=0, description="Длина участка, м")
-    site_width_m: float = Field(gt=0, description="Ширина участка, м")
+    site_length_m: float = Field(gt=0, description="Длина участка, м", default=100)
+    site_width_m: float = Field(gt=0, description="Ширина участка, м", default=80)
 
     # --- Здание (пятно застройки) ---
-    building_length_m: float = Field(gt=0, description="Длина здания, м")
-    building_width_m: float = Field(gt=0, description="Ширина здания, м")
-    floors: int = Field(ge=1, description="Этажность")
+    building_length_m: float = Field(gt=0, description="Длина здания, м", default=60)
+    building_width_m: float = Field(gt=0, description="Ширина здания, м", default=40)
+    floors: int = Field(ge=1, description="Этажность", default=1)
 
     # --- Опциональные (с дефолтами) ---
     floor_height_m: float = Field(default=3.0, gt=0, description="Высота этажа, м")

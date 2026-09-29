@@ -46,7 +46,7 @@ class PPRGenerator:
                 for name, start, stop in reader
             ]
 
-    def analyze_site(self, images: list[str | Path]) -> dict:
+    def analyze_site(self, images: list[str | Path]) -> ObjectProfile:
         """Анализирует кадры стройки и возвращает контекст площадки."""
         return ObjectProfile.model_validate(self.client.ask_json(SITE_CONTEXT_PROMPT, images=images))
 
@@ -152,8 +152,11 @@ class PPRGenerator:
                 unique_tasks = collapse_tasks(real_job.tasks)
                 job.tasks = unique_tasks
                 self._allocate_job_time(job)
-                if site_context:
+                if not site_context:
+                    job.tasks = recalculate_job(job, ObjectProfile()).tasks
+                else:
                     job.tasks = recalculate_job(job, site_context).tasks
+
             else:
                 job.tasks = self.generate_tasks_for_job(job, site_context)
 

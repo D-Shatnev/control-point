@@ -8,8 +8,6 @@ from control_point.ppr.models import (
     PPRType, ResourceKind, ObjectType, Units
 )
 
-from server.models.db import PPRRecord
-
 class PPRManager:
     @staticmethod
     def save_ppr(ppr: PPR, path: str | Path) -> None:
@@ -23,8 +21,6 @@ class PPRManager:
         data = {
             "name": ppr.name,
             "document_type": ppr.document_type.value if ppr.document_type else None,
-            "object_name": ppr.object_name,
-            "object_type": ppr.object_type.value if ppr.object_type else None,
             "start_datetime": ppr.start_datetime.isoformat() if ppr.start_datetime else None,
             "stop_datetime": ppr.stop_datetime.isoformat() if ppr.stop_datetime else None,
             "jobs": [PPRManager.job_to_dict(j) for j in ppr.jobs],
@@ -60,6 +56,7 @@ class PPRManager:
             "resource_name": allocation.resource_name,
             "resource_kind": allocation.resource_kind.value,
             "quantity": allocation.quantity,
+            "standard": allocation.standard,
             "unit": allocation.unit.label if allocation.unit else None,
             "start_datetime": (
                 allocation.start_datetime.isoformat()
@@ -81,26 +78,10 @@ class PPRManager:
     @staticmethod
     def dict_to_ppr(data: dict) -> PPR:
         return PPR.model_validate(data)
-        return PPR(
-            name=data["name"],
-            document_type=PPRType(data["document_type"]) if data.get("document_type") else None,
-            object_name=data.get("object_name"),
-            object_type=ObjectType(data["object_type"]) if data.get("object_type") else None,
-            jobs=[PPRManager.dict_to_job(j) for j in data.get("jobs", [])],
-            start_datetime=PPRManager._parse_datetime(data.get("start_datetime")),
-            stop_datetime=PPRManager._parse_datetime(data.get("stop_datetime")),
-        )
 
     @staticmethod
     def dict_to_job(data: dict) -> Job:
         return Job.model_validate(data)
-        return Job(
-            name=data["name"],
-            matched_catalog_code=data.get("matched_catalog_code"),
-            start_datetime=PPRManager._parse_datetime(data.get("start_datetime")),
-            stop_datetime=PPRManager._parse_datetime(data.get("stop_datetime")),
-            tasks=[PPRManager.dict_to_task(t) for t in data.get("tasks", [])],
-        )
 
     @staticmethod
     def dict_to_task(data: dict) -> Task:
@@ -121,22 +102,11 @@ class PPRManager:
             resource_name=data["resource_name"],
             resource_kind=ResourceKind(data["resource_kind"].lower()),
             quantity=data.get("quantity"),
+            standard=data.get("standard"),
             unit=Units.get_unit_by_label(data.get("unit")),
             start_datetime=PPRManager._parse_datetime(data.get("start_datetime")),
             stop_datetime=PPRManager._parse_datetime(data.get("stop_datetime")),
         )
-
-    @staticmethod
-    def db_record_to_ppr(record: PPRRecord) -> PPR:
-        return PPR.model_validate({
-            "name": record.name or "",
-            "document_type": PPRType(record.document_type or "unknown"),
-            "object_name": record.object_name,
-            "object_type": ObjectType(record.object_type) if record.object_type else None,
-            "start_datetime": record.start_datetime,
-            "stop_datetime": record.stop_datetime,
-            "jobs": record.jobs_json or [],
-        })
 
     @staticmethod
     def _parse_datetime(value: str | None) -> datetime | None:

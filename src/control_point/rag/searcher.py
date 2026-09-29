@@ -21,7 +21,7 @@ MIN_LEAF_SCORE = 0.85
 MIN_WORD_LEN = 4
 RERANK_THRESHOLD = 0.965
 FILTER_BONUS = 0.02
-DEBUG = True
+DEBUG = False
 HIGH_CONFIDENCE_SCORE = 0.95
 
 
@@ -71,6 +71,7 @@ class Searcher:
                     resource_name=a["resource_name"],
                     resource_kind=ResourceKind(a["resource_kind"]),
                     quantity=a.get("quantity"),
+                    standard=a.get("standard"),
                     unit=Units.get_unit_by_label(a.get("unit", "?")),
                 )
                 for a in t.get("allocations", [])

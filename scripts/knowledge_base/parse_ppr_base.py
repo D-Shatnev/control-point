@@ -124,7 +124,8 @@ def build_allocations(
         allocations.append(Allocation(
             resource_name=info["name"] if info else (r.get("EndName") or code),
             resource_kind=kind,
-            quantity=qty,
+            quantity=0,
+            standard=qty,
             unit=parse_measure_unit(info["unit"] if info else None)[0],
         ))
 

@@ -4,22 +4,15 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-from server.database import Base, engine
-from server.routers import sites, ppr, analysis
-
-# Создаём таблицы
-Path("data").mkdir(exist_ok=True)
-Base.metadata.create_all(bind=engine)
+from control_point.web_interface.api.routers import project_router
 
 app = FastAPI(title="LCT — Site Control System")
 
 # API
-app.include_router(sites.router)
-app.include_router(ppr.router)
-app.include_router(analysis.router)
+app.include_router(project_router)
 
 # Статика
-STATIC_DIR = Path("./server/static")
+STATIC_DIR = Path("./src/control_point/web_interface/static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
