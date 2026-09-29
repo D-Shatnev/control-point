@@ -199,6 +199,16 @@ def put_profile(project_id: int, payload: ObjectProfile):
 # ---------- analysis ----------
 
 
+@project_router.get("/{project_id}/analytics", response_model=AnalyticsDashboard)
+def get_project_analytics(project_id: int):
+    """Return the current analytics dashboard without uploading new frames."""
+    if ProjectService.get_project(project_id) is None:
+        raise HTTPException(404, "Project not found")
+
+    result = AnalyticsService.analyze(project_id)
+    return AnalyticsPresenter().present(result)
+
+
 @project_router.post("/{project_id}/analyze", response_model=AnalyticsDashboard)
 async def analyze_project(
     project_id: int,

@@ -57,91 +57,6 @@ const RING_CIRCUMFERENCE = 326.7;  // 2π·52
 
 
 // ============================================================
-// Демо-данные для визуальной отладки
-// ============================================================
-
-const DEMO_DASHBOARD = {
-    project_status: {
-        total_progress_percent: 42,
-        global_health: "green",
-        current_stage_ids: [5, 6, 7],
-        last_observed_at: "2024-09-15T12:34:00+03:00",
-        analytics_as_of: "2024-09-15T12:34:00+03:00",
-    },
-    stages: [
-        { id: 1,  name: "Разработка грунта",    status: "completed", progress_percent: 100,
-          metrics: { planned_hours: 120, fact_hours: 120, remaining_hours: 0 },
-          insight: "Этап завершён в срок" },
-        { id: 2,  name: "Бетонная подготовка",  status: "completed", progress_percent: 100,
-          metrics: { planned_hours: 48, fact_hours: 48, remaining_hours: 0 },
-          insight: "Этап завершён" },
-        { id: 3,  name: "Армокаркас",            status: "completed", progress_percent: 100,
-          metrics: { planned_hours: 220, fact_hours: 220, remaining_hours: 0 },
-          insight: "Без отклонений" },
-        { id: 4,  name: "Монолитные плиты",      status: "green",     progress_percent: 75,
-          metrics: { planned_hours: 480, fact_hours: 360, remaining_hours: 120 },
-          insight: "Идём по графику" },
-        { id: 5,  name: "Монолит 3 этаж",        status: "green",     progress_percent: 60,
-          metrics: { planned_hours: 320, fact_hours: 192, remaining_hours: 128 },
-          insight: "Опережение на 4%" },
-        { id: 6,  name: "Кровля",                status: "green",     progress_percent: 45,
-          metrics: { planned_hours: 180, fact_hours: 81, remaining_hours: 99 },
-          insight: "Без отклонений" },
-        { id: 7,  name: "Фасад",                 status: "green",     progress_percent: 30,
-          metrics: { planned_hours: 260, fact_hours: 78, remaining_hours: 182 },
-          insight: "По графику" },
-        { id: 8,  name: "Вентиляция",            status: "warning",   progress_percent: 40,
-          metrics: { planned_hours: 140, fact_hours: 56, remaining_hours: 84 },
-          insight: "Требуется ускорение на 12%" },
-        { id: 9,  name: "Электрика",             status: "warning",   progress_percent: 25,
-          metrics: { planned_hours: 200, fact_hours: 50, remaining_hours: 150 },
-          insight: "Отставание на 8 часов" },
-        { id: 10, name: "Отделка",               status: "red",       progress_percent: 10,
-          metrics: { planned_hours: 420, fact_hours: 42, remaining_hours: 378 },
-          insight: "Критическое отставание, дедлайн под угрозой" },
-        { id: 11, name: "Благоустройство",       status: "untracked", progress_percent: null,
-          metrics: { planned_hours: 160, fact_hours: 0, remaining_hours: 160 },
-          insight: "Нет визуальных данных" },
-        { id: 12, name: "Озеленение",            status: "untracked", progress_percent: null,
-          metrics: { planned_hours: 60, fact_hours: 0, remaining_hours: 60 },
-          insight: "Этап ещё не начат" },
-        { id: 13, name: "Наружные сети",         status: "untracked", progress_percent: null,
-          metrics: { planned_hours: 100, fact_hours: 0, remaining_hours: 100 },
-          insight: "Нет данных" },
-        { id: 14, name: "Сдача объекта",         status: "untracked", progress_percent: null,
-          metrics: { planned_hours: 40, fact_hours: 0, remaining_hours: 40 },
-          insight: "Этап ещё не начат" },
-    ],
-    project_alerts: [
-        {
-            type: "blind_spot",
-            message: "Нет визуальных данных с 14:00 до 16:00. Расчёт на интервале ненадёжен.",
-            starts_at: "2024-09-15T14:00:00+03:00",
-            ends_at: "2024-09-15T16:00:00+03:00",
-        },
-    ],
-    unplanned_resources_log: [
-        {
-            time: "2024-09-15T11:20:00+03:00",
-            equipment_class: "mobile_crane",
-            name: "Автокран",
-            machine_hours: 2.4,
-            reason: "no_active_demand",
-            message: "Нецелевая техника на объекте. Риск простоя.",
-        },
-        {
-            time: "2024-09-15T22:15:00+03:00",
-            equipment_class: "excavator",
-            name: "Экскаватор",
-            machine_hours: 0.8,
-            reason: "off_shift_activity",
-            message: "Техника зафиксирована вне рабочей смены и не начислена в факт этапа.",
-        },
-    ],
-};
-
-
-// ============================================================
 // Показ / скрытие основных секций
 // ============================================================
 
@@ -171,6 +86,20 @@ async function loadSite() {
     } catch (e) {
         siteTitle.textContent = "Ошибка загрузки";
         console.error("loadSite error:", e);
+    }
+}
+
+
+async function loadAnalytics() {
+    try {
+        const dashboard = await API.getAnalytics(siteId);
+        renderStatus(dashboard);
+        renderAlerts(dashboard.project_alerts);
+        renderStages(dashboard.stages);
+        renderUnplanned(dashboard.unplanned_resources_log);
+    } catch (e) {
+        renderStatusEmpty();
+        console.error("loadAnalytics error:", e);
     }
 }
 
@@ -312,10 +241,10 @@ btnInitialize.addEventListener("click", async () => {
         setTimeout(() => {
             initSection.classList.add("hidden");
             showMainSections();
-            renderStatusEmpty();
             loadProfile();
             loadDocuments();
             loadPPR();
+            loadAnalytics();
         }, 500);
     } catch (err) {
         setInitStatus(`Ошибка: ${err.message}`, "error");
@@ -398,9 +327,9 @@ function renderStatus(dashboard) {
     if (bd) {
         bd.innerHTML = `
             ${breakdownRow("completed", "Завершено", counts.completed)}
-            ${breakdownRow("green",     "В графике", counts.green)}
-            ${breakdownRow("warning",   "Отстают",  counts.warning)}
-            ${breakdownRow("red",       "Критично", counts.red)}
+            ${breakdownRow("green", "В графике", counts.green)}
+            ${breakdownRow("warning", "Отстают", counts.warning)}
+            ${breakdownRow("red", "Критично", counts.red)}
             ${breakdownRow("untracked", "Не отслеживается", counts.untracked)}
         `;
     }
@@ -1467,26 +1396,14 @@ async function bootstrap() {
     await loadSite();
     attachDrawerAccordions();
 
-    //renderStatusEmpty();
-    //loadProfile();
-    //loadDocuments();
-    //loadPPR();
-
-    // === DEMO ===
-    renderStatus(DEMO_DASHBOARD);
-    renderAlerts(DEMO_DASHBOARD.project_alerts);
-    renderStages(DEMO_DASHBOARD.stages);
-    renderUnplanned(DEMO_DASHBOARD.unplanned_resources_log);
-    statusCard.classList.remove("hidden");
-    analysisHero.classList.remove("hidden");
-    // === /DEMO ===
-
     try {
         await API.getDocument(siteId);
         initSection.classList.add("hidden");
+        showMainSections();
         loadProfile();
         loadDocuments();
         loadPPR();
+        loadAnalytics();
     } catch (e) {
         if (e.message.startsWith("HTTP 404")) {
             initSection.classList.remove("hidden");

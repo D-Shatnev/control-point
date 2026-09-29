@@ -69,6 +69,9 @@ const API = {
     // ============================================
     // Анализ
     // ============================================
+    getAnalytics(siteId) {
+        return this.request("GET", `/api/projects/${siteId}/analytics`);
+    },
     analyzeFrames(siteId, files) {
         const fd = new FormData();
         for (const f of files) fd.append("frames", f);
