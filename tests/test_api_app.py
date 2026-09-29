@@ -68,6 +68,14 @@ def test_composed_runtime_serves_the_browser_entry_page() -> None:
     assert "text/html" in response.headers["content-type"]
 
 
+def test_composed_runtime_serves_a_project_page() -> None:
+    """A path project identifier binds to the UI project page route."""
+    response = TestClient(app).get("/site/1")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+
+
 def test_analytics_endpoint_returns_a_dashboard(monkeypatch) -> None:
     """The dashboard can be read without submitting another analysis upload."""
     dashboard = AnalyticsDashboard(

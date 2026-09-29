@@ -19,6 +19,6 @@ def mount_ui(app: FastAPI) -> None:
         return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/site/{site_id}", include_in_schema=False)
-    def site_page(_site_id: str) -> FileResponse:
+    def site_page(site_id: str) -> FileResponse:
         """Serve the project page for a browser-selected project."""
         return FileResponse(STATIC_DIR / "site.html")
