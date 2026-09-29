@@ -1,25 +1,33 @@
+"""Explicit process configuration helpers without import-time side effects."""
+
+from __future__ import annotations
+
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(override=True)
 
-VLLM_BASE_URL = os.getenv("VLLM_BASE_URL")
-VLLM_MODEL_CLIENT_NAME = os.getenv("VLLM_MODEL_CLIENT_NAME", "qwen3-vl-8b-instruct")
-VLLM_API_KEY = os.getenv("VLLM_API_KEY")
+def load_environment() -> None:
+    """Load an optional ``.env`` file without overriding process variables."""
+    load_dotenv(override=False)
 
-TABLES_DETECTION_MODEL_PATH = os.getenv("TABLES_DETECTION_MODEL_PATH")
 
-QDRANT_HOST=os.getenv("QDRANT_HOST", "localhost")
-QDRANT_PORT=int(os.getenv("QDRANT_PORT", "6333"))
-EMBED_MODEL=os.getenv("EMBED_MODEL", "sergeyzh/rubert-tiny-sts-v2")
-RERANK_MODEL=os.getenv("RERANK_MODEL", "sshalimov04/ru-reranker-edge-150m")
-JOBS_COLLECTION = "job_leaves"
-JOB_HEADERS_COLLECTION = "job_headers"
-TABLES_DETECTOR_DEVICE = "cpu"
+def get_database_path() -> Path:
+    """Return the SQLite database path configured for this process."""
+    return Path(os.getenv("CONTROL_POINT_DB_PATH", "data/db/control_point.db"))
 
-DB_PATH = Path("data/db/control_point.db")
 
-INPUT_DATA_DIR = Path("data/input")
-OUTPUT_DATA_DIR = Path("data/output")
+def get_input_data_dir() -> Path:
+    """Return the directory where uploaded project files are stored."""
+    return Path(os.getenv("INPUT_DATA_DIR", "data/input"))
+
+
+def get_tables_detection_model_path() -> str | None:
+    """Return the optional table-page classifier checkpoint path."""
+    return os.getenv("TABLES_DETECTION_MODEL_PATH")
+
+
+def get_tables_detector_device() -> str:
+    """Return the Torch device used for table-page classification."""
+    return os.getenv("TABLES_DETECTOR_DEVICE", "cpu")

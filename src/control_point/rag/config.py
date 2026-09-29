@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
-from control_point.constants import (
-    EMBED_MODEL,
-    JOB_HEADERS_COLLECTION,
-    JOBS_COLLECTION,
-    QDRANT_HOST,
-    QDRANT_PORT,
-    RERANK_MODEL,
-)
 from control_point.rag.errors import RagConfigurationError
 
 
@@ -55,10 +48,10 @@ class RagSettings:
 def get_rag_settings() -> RagSettings:
     """Load settings while preserving every pre-refactor default value."""
     return RagSettings(
-        qdrant_host=QDRANT_HOST,
-        qdrant_port=QDRANT_PORT,
-        jobs_collection=JOBS_COLLECTION,
-        headers_collection=JOB_HEADERS_COLLECTION,
-        embedding_model=EMBED_MODEL,
-        rerank_model=RERANK_MODEL,
+        qdrant_host=os.getenv("QDRANT_HOST", "localhost"),
+        qdrant_port=int(os.getenv("QDRANT_PORT", "6333")),
+        jobs_collection="job_leaves",
+        headers_collection="job_headers",
+        embedding_model=os.getenv("EMBED_MODEL", "sergeyzh/rubert-tiny-sts-v2"),
+        rerank_model=os.getenv("RERANK_MODEL", "sshalimov04/ru-reranker-edge-150m"),
     )

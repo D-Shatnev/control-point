@@ -9,7 +9,7 @@ from control_point.web_interface.api.schemas import (
 from control_point.web_interface.api.mappers import project_to_out, doc_to_out
 from control_point.ppr.generator import PPRGenerator
 from control_point.ppr.extractor import PPRExtractor
-from control_point.constants import INPUT_DATA_DIR
+from control_point.constants import get_input_data_dir
 
 from control_point.vlm import get_client
 
@@ -92,7 +92,7 @@ async def create_project_document(
 
     frames = [f for f in (frames or []) if f and f.filename]
 
-    directory_to_save = INPUT_DATA_DIR / "projects" / str(project.id)
+    directory_to_save = get_input_data_dir() / "projects" / str(project.id)
     directory_to_save.mkdir(parents=True, exist_ok=True)
 
     if ppr_file:

@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic_ai import UsageLimits
 from pydantic_ai.exceptions import UsageLimitExceeded
 
-from control_point.constants import TABLES_DETECTION_MODEL_PATH
+from control_point.constants import get_tables_detection_model_path
 from control_point.ppr.extractor.agent import get_agent
 from control_point.ppr.extractor.dependencies import PPRDeps
 from control_point.ppr.extractor.tables_detector import detect_tables_in_pdf
@@ -31,7 +31,7 @@ class PPRExtractor:
         agent = self._agent_factory()
 
         tables_map = self._table_detector(
-            model_path=TABLES_DETECTION_MODEL_PATH,
+            model_path=get_tables_detection_model_path(),
             pdf_path=pdf_path,
         )
 

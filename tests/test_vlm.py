@@ -194,7 +194,7 @@ def test_get_client_uses_explicit_validated_settings() -> None:
 
 def test_settings_factory_validates_environment_values(monkeypatch: pytest.MonkeyPatch) -> None:
     """Environment configuration failure is reported before a provider request."""
-    monkeypatch.setattr("control_point.vlm.config.VLLM_API_KEY", "")
+    monkeypatch.delenv("VLLM_API_KEY", raising=False)
 
     with pytest.raises(VLMConfigurationError, match="VLLM_API_KEY"):
         get_vlm_settings()

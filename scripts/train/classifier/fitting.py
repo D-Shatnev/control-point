@@ -14,15 +14,15 @@ Expected dataset structure:
             no_table/      *.png
 """
 
-import io
 import logging
 from pathlib import Path
 
 import torch
-from PIL import Image
 from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import datasets, models, transforms
+
+from control_point.ppr.extractor.tables_detector import TableClassifier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("table-clf")
@@ -69,7 +69,6 @@ val_transform = transforms.Compose([
 def build_model() -> nn.Module:
     """ResNet-18 with the last layer replaced by binary classification."""
     model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
-    # Замораживаем backbone — обучаем только голову
     for param in model.parameters():
         param.requires_grad = False
     model.fc = nn.Linear(model.fc.in_features, 2)
@@ -80,14 +79,15 @@ def build_model() -> nn.Module:
 # Training
 # ---------------------------------------------------------------------------
 
-def train(data_dir: str | Path, output_path: str | Path) -> None:
+def train(data_dir: str | Path, output_path: str | Path) -> None:  # pylint: disable=too-many-locals
+    """Train the table-page classifier and save a runtime-compatible checkpoint."""
     data_dir = Path(data_dir)
 
     train_ds = datasets.ImageFolder(data_dir / "train", transform=train_transform)
     val_ds = datasets.ImageFolder(data_dir / "val", transform=val_transform)
 
-    log.info(f"Classes: {train_ds.classes}")
-    log.info(f"Train: {len(train_ds)}, Val: {len(val_ds)}")
+    log.info("Classes: %s", train_ds.classes)
+    log.info("Train: %s, Val: %s", len(train_ds), len(val_ds))
 
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=2)
     val_loader = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=2)
@@ -137,59 +137,27 @@ def train(data_dir: str | Path, output_path: str | Path) -> None:
         val_acc = val_correct / val_total
 
         log.info(
-            f"Epoch {epoch + 1}/{NUM_EPOCHS} | "
-            f"train_loss={train_loss:.4f} train_acc={train_acc:.3f} | "
-            f"val_acc={val_acc:.3f}"
+            "Epoch %s/%s | train_loss=%.4f train_acc=%.3f | val_acc=%.3f",
+            epoch + 1,
+            NUM_EPOCHS,
+            train_loss,
+            train_acc,
+            val_acc,
         )
 
         if val_acc > best_val_acc:
             best_val_acc = val_acc
-            torch.save({
-                "model_state": model.state_dict(),
-                "classes": train_ds.classes,
-                "image_size": IMAGE_SIZE,
-            }, output_path)
-            log.info(f"  The best model has been saved (val_acc={val_acc:.3f})")
+            torch.save(
+                {
+                    "model_state": model.state_dict(),
+                    "classes": train_ds.classes,
+                    "image_size": IMAGE_SIZE,
+                },
+                output_path,
+            )
+            log.info("The best model has been saved (val_acc=%.3f)", val_acc)
 
-    log.info(f"Done. The best val_acc={best_val_acc:.3f}. Model: {output_path}")
-
-
-# ---------------------------------------------------------------------------
-# Inference
-# ---------------------------------------------------------------------------
-
-class TableClassifier:
-    def __init__(self, model_path: str | Path) -> None:
-        checkpoint = torch.load(model_path, map_location=DEVICE)
-        self.classes = checkpoint["classes"]
-        self.image_size = checkpoint.get("image_size", IMAGE_SIZE)
-
-        self.model = models.resnet18(weights=None)
-        self.model.fc = nn.Linear(self.model.fc.in_features, len(self.classes))
-        self.model.load_state_dict(checkpoint["model_state"])
-        self.model.to(DEVICE)
-        self.model.eval()
-
-        self.transform = transforms.Compose([
-            transforms.Resize((self.image_size, self.image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                                 std=[0.229, 0.224, 0.225]),
-        ])
-
-    @torch.no_grad()
-    def predict(self, image_bytes: bytes) -> tuple[bool, float]:
-        """
-        Returns (has_table, confidence).
-        has_table=True if the model is sure that there is a table on the page.
-        """
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        tensor = self.transform(img).unsqueeze(0).to(DEVICE)
-        logits = self.model(tensor)
-        probs = torch.softmax(logits, dim=1)[0]
-        idx = probs.argmax().item()
-        has_table = self.classes[idx] == "has_table"
-        return has_table, probs[idx].item()
+    log.info("Done. The best val_acc=%.3f. Model: %s", best_val_acc, output_path)
 
 
 # ---------------------------------------------------------------------------
@@ -203,5 +171,5 @@ if __name__ == "__main__":
     # Checking on a single image
     clf = TableClassifier("table_classifier.pt")
     with open("page_57.png", "rb") as f:
-        has_table, conf = clf.predict(f.read())
-    print(f"has_table={has_table}, confidence={conf:.3f}")
+        detected, confidence = clf.predict(f.read())
+    print(f"has_table={detected}, confidence={confidence:.3f}")

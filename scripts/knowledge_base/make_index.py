@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from control_point.constants import load_environment
 from control_point.rag import RagIndexBuilder, get_rag_settings
 from control_point.rag.errors import RagError
 
@@ -56,6 +57,7 @@ def parse_args(arguments: Iterable[str] | None = None) -> argparse.Namespace:
 
 def main(arguments: Iterable[str] | None = None) -> int:
     """Build the index and return a process status without hiding failure details."""
+    load_environment()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     arguments = parse_args(arguments)
     if not arguments.base_dir.is_dir():

@@ -10,11 +10,10 @@ from PIL import Image
 from torch import nn
 from torchvision import models, transforms
 
-from control_point.constants import TABLES_DETECTOR_DEVICE
+from control_point.constants import get_tables_detector_device
 
 log = logging.getLogger(__name__)
 
-DEVICE = torch.device(TABLES_DETECTOR_DEVICE)
 IMAGE_SIZE = 384
 DEFAULT_DPI = 200
 
@@ -23,14 +22,15 @@ class TableClassifier:
     """Wrap the trained table-page classification model."""
 
     def __init__(self, model_path: str | Path, image_size: int = IMAGE_SIZE):
-        checkpoint = torch.load(model_path, map_location=DEVICE)
+        self.device = torch.device(get_tables_detector_device())
+        checkpoint = torch.load(model_path, map_location=self.device)
         self.classes = checkpoint["classes"]
         self.image_size = checkpoint.get("image_size", image_size)
 
         self.model = models.resnet18(weights=None)
         self.model.fc = nn.Linear(self.model.fc.in_features, len(self.classes))
         self.model.load_state_dict(checkpoint["model_state"])
-        self.model.to(DEVICE)
+        self.model.to(self.device)
         self.model.eval()
 
         self.transform = transforms.Compose(
@@ -53,7 +53,7 @@ class TableClassifier:
     def predict(self, image_bytes: bytes) -> tuple[bool, float]:
         """Return the table-presence flag and confidence of the predicted class."""
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        tensor = self.transform(img).unsqueeze(0).to(DEVICE)
+        tensor = self.transform(img).unsqueeze(0).to(self.device)
         logits = self.model(tensor)
         probs = torch.softmax(logits, dim=1)[0]
 

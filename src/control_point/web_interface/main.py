@@ -1,10 +1,14 @@
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-from control_point.web_interface.api.routers import project_router
+from control_point.constants import load_environment
+
+load_environment()
+
+from control_point.web_interface.api.routers import project_router  # noqa: E402
 
 app = FastAPI(title="LCT — Site Control System")
 

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
-from control_point.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
 from control_point.vlm.errors import VLMConfigurationError
 
 
@@ -30,7 +30,7 @@ class VLMSettings:
 def get_vlm_settings() -> VLMSettings:
     """Load the single VLM provider configuration exposed by application settings."""
     return VLMSettings(
-        api_key=VLLM_API_KEY,
-        base_url=VLLM_BASE_URL,
-        model=VLLM_MODEL_CLIENT_NAME,
+        api_key=os.getenv("VLLM_API_KEY", ""),
+        base_url=os.getenv("VLLM_BASE_URL", ""),
+        model=os.getenv("VLLM_MODEL_CLIENT_NAME", "qwen3-vl-8b-instruct"),
     )
