@@ -1,38 +1,58 @@
+"""OpenAI-compatible HTTP client for the project's visual language model."""
+
 import base64
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import requests
 
-from control_point.vlm.errors import VLMError
+from control_point.vlm.errors import (
+    VLMError,
+    VLMHTTPError,
+    VLMResponseFormatError,
+    VLMStructuredOutputError,
+    VLMTransportError,
+)
+
+
+class HTTPResponse(Protocol):
+    """Minimal HTTP response contract used by the VLM client."""
+
+    status_code: int
+    text: str
+
+    def json(self) -> object:
+        """Decode the HTTP body as JSON."""
+
+
+HTTPPost = Callable[..., HTTPResponse]
 
 class VLMClient:
-    """
-    Клиент для работы с VLM.
-    Поддерживает текст и изображения (base64).
-    """
+    """OpenAI-compatible VLM client supporting text and base64 images."""
 
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
     def __init__(
         self,
         api_key: str,
         base_url: str,
         model: str,
         timeout: int = 120,
-    ):
+        http_post: HTTPPost = requests.post,
+    ) -> None:
+        """Initialize a client while preserving existing public constructor parameters."""
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.timeout = timeout
-
-    # --- приватные ---
+        self._http_post = http_post
 
     def _encode_image(self, image_path: str | Path) -> str:
         path = Path(image_path)
         if not path.exists():
-            raise VLMError(f"Файл не найден: {path}")
-        with open(path, "rb") as f:
-            return base64.b64encode(f.read()).decode("utf-8")
+            raise VLMError(f"Image file does not exist: {path}")
+        return base64.b64encode(path.read_bytes()).decode("utf-8")
 
     def _guess_mime(self, image_path: str | Path) -> str:
         suffix = Path(image_path).suffix.lower()
@@ -71,8 +91,6 @@ class VLMClient:
             cleaned = "\n".join(lines).strip()
         return cleaned
 
-    # --- публичные ---
-
     def ask(
         self,
         prompt: str,
@@ -80,6 +98,7 @@ class VLMClient:
         temperature: float = 0.2,
         max_tokens: int = 8192,
     ) -> str:
+        """Send one multimodal chat request and return its text content."""
         payload = {
             "model": self.model,
             "messages": [
@@ -89,24 +108,30 @@ class VLMClient:
             "max_tokens": max_tokens,
         }
 
-        response = requests.post(
-            self.base_url,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-            json=payload,
-            timeout=self.timeout,
-        )
+        try:
+            response = self._http_post(
+                self.base_url,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
+                json=payload,
+                timeout=self.timeout,
+            )
+        except requests.RequestException as error:
+            raise VLMTransportError(f"VLM request failed: {error}") from error
 
         if response.status_code != 200:
-            raise VLMError(f"HTTP {response.status_code}: {response.text}")
+            raise VLMHTTPError(response.status_code, response.text)
 
-        data = response.json()
         try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError) as e:
-            raise VLMError(f"Неожиданный формат ответа: {data}") from e
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise TypeError("choices[0].message.content must be a string")
+            return content
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            raise VLMResponseFormatError("Unexpected VLM response format") from error
 
     def ask_json(
         self,
@@ -115,11 +140,12 @@ class VLMClient:
         temperature: float = 0.2,
         max_tokens: int = 16384,
     ) -> dict | list:
+        """Send one request and decode its text response as a JSON object or array."""
         raw = self.ask(prompt, images, temperature, max_tokens)
         cleaned = self._strip_markdown_fence(raw)
         try:
             return json.loads(cleaned)
-        except json.JSONDecodeError as e:
-            raise VLMError(
-                f"Не удалось распарсить JSON: {e}\nСырой ответ:\n{raw}"
-            ) from e
+        except json.JSONDecodeError as error:
+            raise VLMStructuredOutputError(
+                f"Unable to decode VLM JSON: {error}\nRaw response:\n{raw}"
+            ) from error
