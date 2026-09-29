@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import uuid
-
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from control_point.analytics import AnalyticsDashboard, AnalyticsPresenter
@@ -18,13 +16,17 @@ from control_point.api.schemas import (
     ProjectUpdate,
 )
 from control_point.application.analytics import AnalyticsService
+from control_point.application.documents import (
+    DocumentProcessingError,
+    InvalidDocumentInputError,
+    ProjectDocumentExistsError,
+    ProjectDocumentWorkflow,
+    ProjectNotFoundError,
+    UploadedSource,
+)
 from control_point.application.media import decode_image, get_detector, parse_captured_at
 from control_point.application.projects import ProjectService
-from control_point.constants import get_input_data_dir
-from control_point.ppr.extractor import PPRExtractor
-from control_point.ppr.generator import PPRGenerator
 from control_point.storage import FactDetectionInput, WorkingHours
-from control_point.vlm import get_client
 
 project_router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -111,59 +113,36 @@ async def create_project_document(
     calendar_file: UploadFile | None = File(None),
     ppr_file: UploadFile | None = File(None),
     frames: list[UploadFile] | None = File(None),
-):
+) -> ProjectDocumentOut:
     """Upload source files and create a project document from them."""
-    project = ProjectService.get_project(project_id)
-    if not project:
-        raise HTTPException(404, "Project not found")
+    async def source(upload: UploadFile | None) -> UploadedSource | None:
+        if upload is None:
+            return None
+        return UploadedSource(filename=upload.filename or "", content=await upload.read())
 
-    if ProjectService.get_project_document(project_id):
-        raise HTTPException(409, "Document for this project already exists")
+    uploaded_frames = []
+    for frame in frames or []:
+        uploaded_frame = await source(frame)
+        if uploaded_frame is not None:
+            uploaded_frames.append(uploaded_frame)
 
-    if calendar_file is None and ppr_file is None:
-        raise HTTPException(422, "Provide either calendar_file or ppr_file")
-
-    if frames and calendar_file is None:
-        raise HTTPException(422, "frames are allowed only with calendar_file")
-
-    frames = [f for f in (frames or []) if f and f.filename]
-
-    directory_to_save = get_input_data_dir() / "projects" / str(project.id)
-    directory_to_save.mkdir(parents=True, exist_ok=True)
-
-    if ppr_file:
-        file_path = directory_to_save / f"{uuid.uuid4()}.pdf"
-        file_path.write_bytes(await ppr_file.read())
-
-        extractor = PPRExtractor()
-        ppr = await extractor.parse_ppr(file_path)
-        if not ppr:
-            raise HTTPException(500, "Unable to extract a PPR from the PDF")
-
-        doc = ProjectService.create_project_document(project.id, ppr)
-        return doc_to_out(doc)
-
-    file_path = directory_to_save / f"{uuid.uuid4()}.csv"
-    file_path.write_bytes(await calendar_file.read())
-
-    ppr_generator = PPRGenerator(get_client())
-
-    site_context = None
-    if frames:
-        frame_paths = []
-        for frame in frames:
-            frame_path = directory_to_save / f"frame_{uuid.uuid4()}_{frame.filename}"
-            frame_path.write_bytes(await frame.read())
-            frame_paths.append(frame_path)
-        site_context = ppr_generator.analyze_site(frame_paths)
-
-    ppr = ppr_generator.generate(file_path, site_context)
-    if not ppr:
-        raise HTTPException(500, "Unable to generate a PPR from the CSV")
-
-    doc = ProjectService.create_project_document(project.id, ppr)
-    ProjectService.add_context_info_to_project(project.id, site_context)
-    return doc_to_out(doc)
+    workflow = ProjectDocumentWorkflow()
+    try:
+        document = await workflow.initialize(
+            project_id,
+            ppr_file=await source(ppr_file),
+            calendar_file=await source(calendar_file),
+            frames=uploaded_frames,
+        )
+    except ProjectNotFoundError as error:
+        raise HTTPException(404, "Project not found") from error
+    except ProjectDocumentExistsError as error:
+        raise HTTPException(409, "Document for this project already exists") from error
+    except InvalidDocumentInputError as error:
+        raise HTTPException(422, str(error)) from error
+    except DocumentProcessingError as error:
+        raise HTTPException(500, str(error)) from error
+    return doc_to_out(document)
 
 
 @project_router.patch("/{project_id}/document", response_model=ProjectDocumentOut)

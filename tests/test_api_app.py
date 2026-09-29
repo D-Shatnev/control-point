@@ -8,6 +8,7 @@ from control_point.analytics import AnalyticsDashboard
 from control_point.analytics.presentation import ProjectStatusDTO
 from control_point.api import create_app
 from control_point.api.routers import project as project_router_module
+from control_point.application.documents import InvalidDocumentInputError
 from control_point.main import app
 
 
@@ -65,3 +66,22 @@ def test_project_page_uses_live_dashboard_endpoint() -> None:
     assert "getAnalytics(siteId)" in api_client
     assert "DEMO_DASHBOARD" not in site_client
     assert "await API.getAnalytics(siteId)" in site_client
+
+
+def test_document_endpoint_returns_a_validation_error_from_the_application_workflow(monkeypatch) -> None:
+    """Multipart validation errors retain their client-actionable HTTP status."""
+    class RejectingWorkflow:
+        """Emulate a rejected transport-independent document request."""
+
+        async def initialize(self, *_args, **_kwargs):
+            raise InvalidDocumentInputError("calendar_file must be a CSV file")
+
+    monkeypatch.setattr(project_router_module, "ProjectDocumentWorkflow", RejectingWorkflow)
+
+    response = TestClient(create_app()).post(
+        "/api/projects/123/document",
+        files={"calendar_file": ("calendar.xlsx", b"content", "application/vnd.ms-excel")},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "calendar_file must be a CSV file"}

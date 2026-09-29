@@ -16,8 +16,14 @@ const API = {
         const res = await fetch(url, options);
 
         if (!res.ok) {
-            const text = await res.text();
-            throw new Error(`HTTP ${res.status}: ${text}`);
+            let detail = "";
+            try {
+                const payload = await res.json();
+                detail = typeof payload.detail === "string" ? payload.detail : JSON.stringify(payload);
+            } catch (_) {
+                detail = await res.text();
+            }
+            throw new Error(`HTTP ${res.status}: ${detail || "Request failed"}`);
         }
 
         if (res.status === 204) return null;

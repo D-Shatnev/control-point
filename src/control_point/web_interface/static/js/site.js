@@ -142,7 +142,7 @@ function updateInitUI() {
     let ok = false;
     if (val === "ppr") ok = !!initPPRFile;
     else if (val === "csv") ok = !!initCSVFile;
-    else if (val === "csv+frames") ok = !!initCSVFramesFile;
+    else if (val === "csv+frames") ok = !!initCSVFramesFile && initFrames.length > 0;
 
     btnInitialize.disabled = !ok;
 }
