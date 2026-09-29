@@ -1,18 +1,5 @@
-"""Application entry point for the Control Point API."""
+"""ASGI entry point for an API-only Control Point deployment."""
 
-from fastapi import FastAPI
+from control_point.api.app import app
 
-
-app = FastAPI(title="Control Point API")
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Return the API readiness status."""
-    return {"status": "ok"}
-
-
-@app.get("/")
-def root() -> dict[str, str]:
-    """Return API stub metadata."""
-    return {"service": "control-point-api", "status": "stub"}
+__all__ = ["app"]
