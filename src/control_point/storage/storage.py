@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Sequence
 from datetime import date, datetime, time
@@ -44,30 +45,46 @@ class ControlPointStorage:
     def create_project(
         self,
         name: str,
+        address: str,
         working_hours: WorkingHours | None = None,
-        context_text: str = "",
+        context_json: str = "{}",
     ) -> Project:
         """Create and return a project.
 
         Args:
             name: Non-empty project name.
+            address: Non-empty project address.
             working_hours: Daily working interval; omitted means round-the-clock.
-            context_text: Optional unstructured project context.
+            context_json: JSON-encoded structured project context.
 
         Returns:
             Newly created project.
         """
         self._validate_non_empty(name, "name")
+        self._validate_non_empty(address, "address")
+        self._validate_json(context_json, "context_json")
         hours = working_hours or WorkingHours()
         with self._database.connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO projects (name, working_day_start, working_day_end, context_text)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO projects (name, address, working_day_start, working_day_end, context_json)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (name, self._format_time(hours.start), self._format_time(hours.end), context_text),
+                (
+                    name,
+                    address,
+                    self._format_time(hours.start),
+                    self._format_time(hours.end),
+                    context_json,
+                ),
             )
-            return Project(int(cursor.lastrowid), name, hours, context_text)
+            row = self._get_row(
+                connection,
+                "SELECT * FROM projects WHERE id = ?",
+                (cursor.lastrowid,),
+                "project",
+            )
+        return self._project_from_row(row)
 
     def get_project(self, project_id: int) -> Project:
         """Return a project by identifier.
@@ -90,8 +107,9 @@ class ControlPointStorage:
         project_id: int,
         *,
         name: str | None = None,
+        address: str | None = None,
         working_hours: WorkingHours | None = None,
-        context_text: str | None = None,
+        context_json: str | None = None,
     ) -> Project:
         """Update selected project fields and return the updated project.
 
@@ -99,27 +117,33 @@ class ControlPointStorage:
             KeyError: If the project does not exist.
             ValueError: If a supplied name is empty.
         """
-        if name is not None:
-            self._validate_non_empty(name, "name")
+        for value, field_name in ((name, "name"), (address, "address")):
+            if value is not None:
+                self._validate_non_empty(value, field_name)
+        if context_json is not None:
+            self._validate_json(context_json, "context_json")
         current = self.get_project(project_id)
         updated = Project(
             id=project_id,
             name=current.name if name is None else name,
+            address=current.address if address is None else address,
             working_hours=current.working_hours if working_hours is None else working_hours,
-            context_text=current.context_text if context_text is None else context_text,
+            context_json=current.context_json if context_json is None else context_json,
+            created_at=current.created_at,
         )
         with self._database.connection() as connection:
             connection.execute(
                 """
                 UPDATE projects
-                SET name = ?, working_day_start = ?, working_day_end = ?, context_text = ?
+                SET name = ?, address = ?, working_day_start = ?, working_day_end = ?, context_json = ?
                 WHERE id = ?
                 """,
                 (
                     updated.name,
+                    updated.address,
                     self._format_time(updated.working_hours.start),
                     self._format_time(updated.working_hours.end),
-                    updated.context_text,
+                    updated.context_json,
                     project_id,
                 ),
             )
@@ -511,6 +535,14 @@ class ControlPointStorage:
         if not value.strip():
             raise ValueError(f"{field_name} must not be empty")
 
+    @staticmethod
+    def _validate_json(value: str, field_name: str) -> None:
+        """Ensure a string is valid JSON before it reaches the database."""
+        try:
+            json.loads(value)
+        except (TypeError, json.JSONDecodeError) as error:
+            raise ValueError(f"{field_name} must be valid JSON") from error
+
     @classmethod
     def _validate_stage_values(cls, name: str, start_date: date, end_date: date) -> None:
         """Validate fields used to create or update a stage."""
@@ -556,8 +588,10 @@ class ControlPointStorage:
         return Project(
             row["id"],
             row["name"],
+            row["address"],
             WorkingHours(cls._parse_time(row["working_day_start"]), cls._parse_time(row["working_day_end"])),
-            row["context_text"],
+            row["context_json"],
+            datetime.fromisoformat(row["created_at"]),
         )
 
     @staticmethod

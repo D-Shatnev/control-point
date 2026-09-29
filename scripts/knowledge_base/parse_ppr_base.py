@@ -1,15 +1,14 @@
 # storage/parse_ppr_base.py
+import json
 import re
 import sys
-import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from control_point.ppr.models import Job, Task, Allocation, ResourceKind, Units, Unit
 from control_point.ppr import PPRManager
-
+from control_point.ppr.models import Allocation, Job, ResourceKind, Task, Unit, Units
 
 STORAGE = Path(__file__).resolve().parent
 OUT_DIR = STORAGE / "base"

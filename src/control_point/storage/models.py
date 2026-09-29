@@ -39,7 +39,7 @@ class Project:
 @dataclass(frozen=True, slots=True)
 class ProjectDocument:
     """A construction project document with all internal representations."""
-    
+
     id: int
     project_id: int
     name: str
