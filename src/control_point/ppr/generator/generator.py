@@ -12,7 +12,11 @@ from control_point.ppr.generator.jobs_catalog import get_job_hierarchy
 from control_point.ppr.generator.stages import collapse_tasks
 from control_point.ppr.manager.ppr_manager import PPRManager
 from control_point.ppr.models import PPR, Job, PPRType, Task
-from control_point.prompts import JOB_DECOMPOSITION_PROMPT, SITE_CONTEXT_PROMPT, TASKS_JSON_SCHEMA
+from control_point.ppr.prompts import (
+    load_job_decomposition_prompt,
+    load_site_context_prompt,
+    load_tasks_schema,
+)
 from control_point.rag import Searcher
 from control_point.vlm import VLMClient
 
@@ -56,7 +60,7 @@ class PPRGenerator:
 
     def analyze_site(self, images: list[str | Path]) -> ObjectProfile:
         """Analyze site images and return the structured object profile."""
-        return ObjectProfile.model_validate(self.client.ask_json(SITE_CONTEXT_PROMPT, images=images))
+        return ObjectProfile.model_validate(self.client.ask_json(load_site_context_prompt(), images=images))
 
     def _format_site_context(self, site_context: ObjectProfile | None) -> str:
         """Serialize site context for the existing decomposition prompt."""
@@ -97,12 +101,12 @@ class PPRGenerator:
         site_context: ObjectProfile | None = None,
     ) -> list[Task]:
         """Decompose one unmatched calendar job through the existing VLM prompt."""
-        prompt = JOB_DECOMPOSITION_PROMPT.format(
+        prompt = load_job_decomposition_prompt().format(
             job_name=job.name,
             start=job.start_datetime.isoformat() if job.start_datetime else "?",
             stop=job.stop_datetime.isoformat() if job.stop_datetime else "?",
             site_context=self._format_site_context(site_context),
-            json_schema=TASKS_JSON_SCHEMA,
+            json_schema=load_tasks_schema(),
         )
 
         data = self.client.ask_json(prompt)

@@ -54,7 +54,7 @@ exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 "control_point.analytics" = ["locales/*.json"]
-"control_point.ppr" = ["resources/*.csv"]
+"control_point.ppr" = ["resources/*.csv", "resources/prompts/*.json", "resources/prompts/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
