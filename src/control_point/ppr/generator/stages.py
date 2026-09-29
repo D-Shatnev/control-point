@@ -12,8 +12,12 @@ from control_point.ppr.models import ResourceKind, Task, Units
 
 # A task containing these markers is a normative modifier rather than a stage.
 MODIFIER_MARKERS = {
-    "добавлять", "дополнительно", "добавка",
-    "поправка", "коэффициент", "надбавка",
+    "добавлять",
+    "дополнительно",
+    "добавка",
+    "поправка",
+    "коэффициент",
+    "надбавка",
 }
 
 
@@ -105,6 +109,7 @@ STAGE_VERBS = {
     "сборка",
 }
 
+
 def _clean(name: str) -> str:
     """Normalize a task name by removing its suffix, numbers, units, and punctuation."""
     name = name.lower()
@@ -125,12 +130,9 @@ def _is_modifier(name: str) -> bool:
     return bool(words & MODIFIER_MARKERS)
 
 
-def _stage_key(task: Task) -> tuple[str, str] | None:
-    """Return an action/object key unless the task is a modifier or cannot be classified."""
-    if _is_modifier(task.name):
-        return None
-
-    words = _clean(task.name).split()
+def extract_action_object(name: str) -> tuple[str, str] | None:
+    """Extract the first configured action and following noun from a work name."""
+    words = _clean(name).split()
 
     # First configured action.
     verb_lemma = None
@@ -153,6 +155,11 @@ def _stage_key(task: Task) -> tuple[str, str] | None:
                 return (verb_lemma, obj_lemma)
 
     return None
+
+
+def _stage_key(task: Task) -> tuple[str, str] | None:
+    """Return an action/object key unless the task is a modifier or cannot be classified."""
+    return None if _is_modifier(task.name) else extract_action_object(task.name)
 
 
 def classify_tasks(tasks: list[Task]) -> dict[tuple[str, str], list[Task]]:

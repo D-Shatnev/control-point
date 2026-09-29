@@ -1,3 +1,5 @@
+"""Load the bundled work catalog and resolve approximate name hierarchies."""
+
 import csv
 import re
 from difflib import SequenceMatcher
