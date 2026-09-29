@@ -33,7 +33,7 @@ class YOLODetector:
 
     def __init__(
         self,
-        model_path: str | Path = "data/models/best.pt",
+        model_path: str | Path = "data/models/yolo/best.pt",
         device: str = "cuda:0",
         conf_threshold: float = 0.25,
         imgsz: int | None = None,
