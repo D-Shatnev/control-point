@@ -33,6 +33,7 @@ class Project:
     name: str
     address: str
     working_hours: WorkingHours
+    timezone: str
     context_json: str
     created_at: datetime
 

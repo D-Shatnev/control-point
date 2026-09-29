@@ -37,6 +37,7 @@ def test_project_round_trip_and_update(storage: ControlPointStorage) -> None:
     assert updated.name == "Updated site"
     assert updated.address == "2 Updated Street"
     assert updated.working_hours == WorkingHours(time(8), time(17, 30))
+    assert updated.timezone == "Europe/Moscow"
     assert updated.context_json == '{"access_restriction": "Updated"}'
     assert updated.created_at == project.created_at
     assert storage.get_project(project.id) == updated
@@ -48,6 +49,17 @@ def test_project_rejects_invalid_required_metadata(storage: ControlPointStorage)
         storage.create_project("Construction site", "   ")
     with pytest.raises(ValueError, match="context_json"):
         storage.create_project("Construction site", PROJECT_ADDRESS, context_json="not json")
+    with pytest.raises(ValueError, match="timezone"):
+        storage.create_project("Construction site", PROJECT_ADDRESS, timezone="not/a-timezone")
+
+
+def test_project_persists_a_custom_iana_timezone(storage: ControlPointStorage) -> None:
+    """Persist a validated IANA timezone without changing the positional API contract."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS, timezone="Asia/Kathmandu")
+
+    assert project.timezone == "Asia/Kathmandu"
+    assert project.created_at.tzinfo == UTC
+    assert storage.get_project(project.id) == project
 
 
 def test_context_images_store_and_return_blob_content(storage: ControlPointStorage) -> None:

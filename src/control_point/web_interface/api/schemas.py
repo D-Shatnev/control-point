@@ -1,17 +1,19 @@
 from datetime import datetime, time
-from fastapi import UploadFile
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from control_point.ppr.generator.geometry import ObjectProfile 
 from control_point.ppr.models import PPRType, Job
-
+from control_point.analytics import AnalyticsDashboard
 
 from pydantic import BaseModel, ConfigDict, model_validator, field_validator, field_serializer
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
 
 
 class WorkingHoursSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    
+
     start: time | None = None
     end: time | None = None
 
@@ -40,8 +42,8 @@ class WorkingHoursSchema(BaseModel):
     def _check(self):
         if (self.start is None) != (self.end is None):
             raise ValueError("start и end должны быть оба заданы или оба None")
-        if self.start is not None and self.start == self.end:
-            raise ValueError("start и end не должны совпадать")
+        if self.start is not None and self.start >= self.end:
+            raise ValueError("start должен быть строго меньше end")
         return self
 
 class ProjectOut(BaseModel):
@@ -51,6 +53,7 @@ class ProjectOut(BaseModel):
     name: str
     address: str
     working_hours: WorkingHoursSchema
+    timezone: str
     created_at: datetime
     profile: ObjectProfile
 
@@ -59,6 +62,17 @@ class ProjectCreate(BaseModel):
     name: str
     address: str
     working_hours: WorkingHoursSchema
+    timezone: str = "Europe/Moscow"
+    profile: ObjectProfile | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_tz(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError:
+            raise ValueError("Некорректная IANA timezone")
+        return value
 
 
 class ProjectUpdate(BaseModel):

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS projects (
     address TEXT NOT NULL CHECK (length(trim(address)) > 0),
     working_day_start TEXT,
     working_day_end TEXT,
+    timezone TEXT NOT NULL DEFAULT 'Europe/Moscow' CHECK (length(trim(timezone)) > 0),
     context_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     CHECK (json_valid(context_json)),

@@ -1,249 +1,183 @@
-import json
-from datetime import datetime, time
-from sqlite3 import Row
+"""Сервис проектов: обёртка над ControlPointStorage."""
 
-from control_point.web_interface.api.schemas import (
-    ProjectCreate,
-    ProjectUpdate,
-    ObjectProfile,
-    ProjectDocumentUpdate,
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+
+from control_point.storage import (
+    ControlPointStorage,
+    Fact,
+    FactDetection,
+    FactDetectionInput,
+    Project,
+    ProjectDocument,
 )
-from control_point.storage import Project, ProjectDocument, WorkingHours
-from control_point.storage.database import Database
+# from control_point.storage.storage import StageDraft
 from control_point.ppr.models import PPR, PPRType
 from control_point.ppr.manager.ppr_manager import PPRManager
 from control_point.ppr.generator.calculator import recalculate_job
 from control_point.ppr.manager.stage_mapper import jobs_to_stage_drafts
-from control_point.web_interface.services.stage_service import StageService
+from control_point.web_interface.api.schemas import (
+    ObjectProfile,
+    ProjectCreate,
+    ProjectDocumentUpdate,
+    ProjectUpdate,
+)
 
 
-def _parse_time(value: str | None) -> time | None:
-    if value is None:
-        return None
-    return datetime.strptime(value, "%H:%M").time()
-
-
-def _row_to_project(row: Row) -> Project:
-    return Project(
-        id=row["id"],
-        name=row["name"],
-        address=row["address"],
-        working_hours=WorkingHours(
-            start=_parse_time(row["working_day_start"]),
-            end=_parse_time(row["working_day_end"]),
-        ),
-        context_json=row["context_json"],
-        created_at=datetime.fromisoformat(row["created_at"]),
-    )
-
-
-def _row_to_project_document(row: Row) -> ProjectDocument:
-    return ProjectDocument(
-        id=row["id"],
-        project_id=row["project_id"],
-        name=row["name"],
-        document_type=row["document_type"],
-        jobs=row["jobs"],
-    )
+@lru_cache(maxsize=1)
+def _storage() -> ControlPointStorage:
+    """Единственный экземпляр ControlPointStorage на процесс."""
+    return ControlPointStorage()
 
 
 class ProjectService:
+    """Обёртка над ControlPointStorage для проектов и документов."""
+    @staticmethod
+    def list_projects() -> list[Project]:
+        return _storage().list_projects()
 
     @staticmethod
-    def list_projects(db: Database) -> list[Project]:
-        with db.connection() as conn:
-            rows = conn.execute("SELECT * FROM projects").fetchall()
-        return [_row_to_project(r) for r in rows]
-
-    @staticmethod
-    def get_project(db: Database, project_id: int) -> Project | None:
-        with db.connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM projects WHERE id = ?",
-                (project_id,),
-            ).fetchone()
-        if not row:
+    def get_project(project_id: int) -> Project | None:
+        try:
+            return _storage().get_project(project_id)
+        except KeyError:
             return None
-        return _row_to_project(row)
 
     @staticmethod
-    def get_project_document(db: Database, project_id: int) -> ProjectDocument | None:
-        with db.connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM project_documents WHERE project_id = ?",
-                (project_id,),
-            ).fetchone()
-        if not row:
-            return None
-        return _row_to_project_document(row)
+    def create_project(payload: ProjectCreate) -> Project:
+        return _storage().create_project(
+            name=payload.name.strip(),
+            address=payload.address.strip(),
+            working_hours=payload.working_hours,
+            timezone=payload.timezone,
+            context_json=payload.profile.model_dump_json() if payload.profile else ObjectProfile().model_dump_json(),
+        )
 
     @staticmethod
-    def has_document(db: Database, project_id: int) -> bool:
-        with db.connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM project_documents WHERE project_id = ?",
-                (project_id,),
-            ).fetchone()
-        return row is not None
-
-
-    @staticmethod
-    def create_project(db: Database, payload: ProjectCreate) -> Project | None:
-        now = datetime.now().isoformat()
-        wh = payload.working_hours
-
-        with db.connection() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO projects
-                    (name, address, working_day_start, working_day_end, context_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    payload.name.strip(),
-                    payload.address.strip(),
-                    wh.start.strftime("%H:%M") if wh.start else None,
-                    wh.end.strftime("%H:%M") if wh.end else None,
-                    ObjectProfile().model_dump_json(),
-                    now,
-                ),
+    def update_project(project_id: int, payload: ProjectUpdate) -> Project | None:
+        try:
+            return _storage().update_project(
+                project_id,
+                name=payload.name,
+                address=payload.address,
+                working_hours=payload.working_hours,
+                context_json=None,
             )
-            project_id = cursor.lastrowid
-
-        return ProjectService.get_project(db, project_id)
+        except KeyError:
+            return None
 
     @staticmethod
-    def create_project_document(db: Database, project_id: int, ppr: PPR) -> ProjectDocument:
+    def delete_project(project_id: int) -> bool:
+        try:
+            _storage().delete_project(project_id)
+            return True
+        except KeyError:
+            return False
+
+    @staticmethod
+    def has_document(project_id: int) -> bool:
+        return _storage().has_project_document(project_id)
+
+    # ---------- document ----------
+
+    @staticmethod
+    def get_project_document(project_id: int) -> ProjectDocument | None:
+        return _storage().get_project_document(project_id)
+
+    @staticmethod
+    def create_project_document(project_id: int, ppr: PPR) -> ProjectDocument:
         jobs_json = json.dumps([PPRManager.job_to_dict(j) for j in ppr.jobs])
         doc_type = ppr.document_type.value if hasattr(ppr.document_type, "value") else str(ppr.document_type)
-
-        with db.connection() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO project_documents (project_id, name, document_type, jobs)
-                VALUES (?, ?, ?, ?)
-                """,
-                (project_id, ppr.name, doc_type, jobs_json),
-            )
-            doc_id = cursor.lastrowid
-            StageService.replace_stages_for_project(
-                conn, project_id, jobs_to_stage_drafts(ppr.jobs)
-            )
-
-        return ProjectDocument(
-            id=doc_id,
+        drafts = jobs_to_stage_drafts(ppr.jobs)
+        return _storage().create_project_document_with_stages(
             project_id=project_id,
             name=ppr.name,
             document_type=doc_type,
             jobs=jobs_json,
+            drafts=drafts,
         )
 
     @staticmethod
-    def update_project(db: Database, project_id: int, payload: ProjectUpdate) -> Project | None:
-        fields = payload.model_dump(exclude_unset=True)
-        if not fields:
-            return ProjectService.get_project(db, project_id)
-
-        sets = []
-        values = []
-        for key, value in fields.items():
-            if key == "working_hours" and value is not None:
-                sets.append("working_day_start = ?")
-                sets.append("working_day_end = ?")
-                values.append(value.start.strftime("%H:%M") if value.start else None)
-                values.append(value.end.strftime("%H:%M") if value.end else None)
-            else:
-                sets.append(f"{key} = ?")
-                values.append(value)
-
-        values.append(project_id)
-        sql = f"UPDATE projects SET {', '.join(sets)} WHERE id = ?"
-
-        with db.connection() as conn:
-            conn.execute(sql, values)
-
-        return ProjectService.get_project(db, project_id)
-
-    @staticmethod
-    def update_project_profile(db: Database, project_id: int, profile: ObjectProfile) -> Project | None:
-        context_info = profile.model_dump()
-
-        with db.connection() as conn:
-            row = conn.execute(
-                "SELECT id FROM projects WHERE id = ?", (project_id,)
-            ).fetchone()
-            if not row:
-                return None
-
-            conn.execute(
-                "UPDATE projects SET context_json = ? WHERE id = ?",
-                (json.dumps(context_info), project_id),
-            )
-
-            doc_row = conn.execute(
-                "SELECT * FROM project_documents WHERE project_id = ?", (project_id,)
-            ).fetchone()
-            doc = _row_to_project_document(doc_row) if doc_row else None
-
-            if doc and doc.document_type == PPRType.PARTIAL.value:
-                obj_profile = ObjectProfile.model_validate(context_info)
-                jobs = [
-                    recalculate_job(PPRManager.dict_to_job(j), obj_profile)
-                    for j in json.loads(doc.jobs)
-                ]
-                conn.execute(
-                    "UPDATE project_documents SET jobs = ? WHERE id = ?",
-                    (json.dumps([PPRManager.job_to_dict(j) for j in jobs]), doc.id),
-                )
-                StageService.replace_stages_for_project(
-                    conn, project_id, jobs_to_stage_drafts(jobs)
-                )
-
-        return ProjectService.get_project(db, project_id)
-
-    @staticmethod
     def update_project_document(
-        db: Database,
         project_id: int,
         payload: ProjectDocumentUpdate,
     ) -> ProjectDocument | None:
         jobs_json = json.dumps([PPRManager.job_to_dict(j) for j in payload.jobs])
+        drafts = jobs_to_stage_drafts(payload.jobs)
+        return _storage().update_project_document_with_stages(
+            project_id=project_id,
+            jobs=jobs_json,
+            drafts=drafts,
+        )
 
-        with db.connection() as conn:
-            cursor = conn.execute(
-                "UPDATE project_documents SET jobs = ? WHERE project_id = ?",
-                (jobs_json, project_id),
-            )
-            if cursor.rowcount == 0:
-                return None
-            StageService.replace_stages_for_project(
-                conn, project_id, jobs_to_stage_drafts(payload.jobs)
-            )
-
-        return ProjectService.get_project_document(db, project_id)
-
+    # ---------- context ----------
 
     @staticmethod
-    def add_context_info_to_project(
-        db: Database,
-        project_id: int,
-        context_info: ObjectProfile | None,
-    ) -> Project | None:
+    def add_context_info_to_project(project_id: int, context_info: ObjectProfile | None) -> Project | None:
         if context_info is None:
-            return ProjectService.get_project(db, project_id)
-        with db.connection() as conn:
-            conn.execute(
-                "UPDATE projects SET context_json = ? WHERE id = ?",
-                (context_info.model_dump_json(), project_id),
+            return ProjectService.get_project(project_id)
+        try:
+            return _storage().update_project(
+                project_id,
+                context_json=context_info.model_dump_json(),
             )
-        return ProjectService.get_project(db, project_id)
-
+        except KeyError:
+            return None
 
     @staticmethod
-    def delete_project(db: Database, project_id: int) -> bool:
-        with db.connection() as conn:
-            cursor = conn.execute(
-                "DELETE FROM projects WHERE id = ?",
-                (project_id,),
+    def update_project_profile(project_id: int, profile: ObjectProfile) -> Project | None:
+        context_json = profile.model_dump_json()
+
+        def _recalc(jobs_json: str, context_json: str, document_type: str):
+            print(f"[RECALC] called: doc_type={document_type!r}")
+            if document_type != PPRType.PARTIAL.value:
+                print(f"[RECALC] skipped: not PARTIAL")
+                return None
+            obj_profile = ObjectProfile.model_validate_json(context_json)
+            jobs = [
+                recalculate_job(PPRManager.dict_to_job(j), obj_profile)
+                for j in json.loads(jobs_json)
+            ]
+            drafts = jobs_to_stage_drafts(jobs)
+            print(f"[RECALC] drafts={drafts}")
+            return (
+                json.dumps([PPRManager.job_to_dict(j) for j in jobs]),
+                drafts,
             )
-            return cursor.rowcount > 0
+
+        try:
+            return _storage().update_project_profile(
+                project_id=project_id,
+                context_json=context_json,
+                recalculate_jobs=_recalc,
+            )
+        except KeyError:
+            return None
+
+    # ---------- facts ----------
+
+    @staticmethod
+    def create_fact(
+        project_id: int,
+        captured_at,
+        image: bytes,
+        media_type: str,
+        detections: list[FactDetectionInput],
+    ) -> Fact:
+        return _storage().create_fact(
+            project_id=project_id,
+            captured_at=captured_at,
+            image=image,
+            media_type=media_type,
+            detections=detections,
+        )
+
+    @staticmethod
+    def list_facts(project_id: int) -> list[Fact]:
+        return _storage().list_facts(project_id)
+
+    @staticmethod
+    def list_fact_detections(fact_id: int) -> list[FactDetection]:
+        return _storage().list_fact_detections(fact_id)

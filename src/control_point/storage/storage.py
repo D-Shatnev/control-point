@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Sequence
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from control_point.storage.database import Database
 from control_point.storage.models import (
@@ -48,6 +49,8 @@ class ControlPointStorage:
         address: str,
         working_hours: WorkingHours | None = None,
         context_json: str = "{}",
+        *,
+        timezone: str = "Europe/Moscow",
     ) -> Project:
         """Create and return a project.
 
@@ -55,6 +58,7 @@ class ControlPointStorage:
             name: Non-empty project name.
             address: Non-empty project address.
             working_hours: Daily working interval; omitted means round-the-clock.
+            timezone: Valid IANA timezone used to interpret project-local facts.
             context_json: JSON-encoded structured project context.
 
         Returns:
@@ -62,19 +66,21 @@ class ControlPointStorage:
         """
         self._validate_non_empty(name, "name")
         self._validate_non_empty(address, "address")
+        self._validate_timezone(timezone)
         self._validate_json(context_json, "context_json")
         hours = working_hours or WorkingHours()
         with self._database.connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO projects (name, address, working_day_start, working_day_end, context_json)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO projects (name, address, working_day_start, working_day_end, timezone, context_json)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
                     address,
                     self._format_time(hours.start),
                     self._format_time(hours.end),
+                    timezone,
                     context_json,
                 ),
             )
@@ -128,6 +134,7 @@ class ControlPointStorage:
             name=current.name if name is None else name,
             address=current.address if address is None else address,
             working_hours=current.working_hours if working_hours is None else working_hours,
+            timezone=current.timezone,
             context_json=current.context_json if context_json is None else context_json,
             created_at=current.created_at,
         )
@@ -544,6 +551,15 @@ class ControlPointStorage:
             raise ValueError(f"{field_name} must be valid JSON") from error
 
     @classmethod
+    def _validate_timezone(cls, value: str) -> None:
+        """Ensure a project timezone is a non-empty IANA timezone name."""
+        cls._validate_non_empty(value, "timezone")
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("timezone must be a valid IANA timezone") from error
+
+    @classmethod
     def _validate_stage_values(cls, name: str, start_date: date, end_date: date) -> None:
         """Validate fields used to create or update a stage."""
         cls._validate_non_empty(name, "name")
@@ -577,21 +593,24 @@ class ControlPointStorage:
 
     @staticmethod
     def _parse_datetime(value: str) -> datetime:
-        """Deserialize a timezone-aware SQLite timestamp."""
+        """Deserialize a SQLite timestamp as a timezone-aware datetime."""
         parsed = datetime.fromisoformat(value)
-        ControlPointStorage._validate_datetime(parsed)
-        return parsed
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
     @classmethod
     def _project_from_row(cls, row: sqlite3.Row) -> Project:
         """Convert a projects row into its public model."""
         return Project(
-            row["id"],
-            row["name"],
-            row["address"],
-            WorkingHours(cls._parse_time(row["working_day_start"]), cls._parse_time(row["working_day_end"])),
-            row["context_json"],
-            datetime.fromisoformat(row["created_at"]),
+            id=row["id"],
+            name=row["name"],
+            address=row["address"],
+            working_hours=WorkingHours(
+                start=cls._parse_time(row["working_day_start"]),
+                end=cls._parse_time(row["working_day_end"]),
+            ),
+            timezone=row["timezone"],
+            context_json=row["context_json"],
+            created_at=cls._parse_datetime(row["created_at"]),
         )
 
     @staticmethod
