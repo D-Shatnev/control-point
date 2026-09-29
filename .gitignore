@@ -29,8 +29,10 @@ venv/
 #Extra files
 *.png
 *.csv
+!src/control_point/ppr/resources/jobs_catalog.csv
 *.pdf
 *.json
+!src/control_point/ppr/resources/prompts/tasks_schema.json
 
 # OS
 .DS_Store

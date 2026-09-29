@@ -1,15 +1,17 @@
+"""Pydantic domain contracts for work execution plans and their resources."""
+
 from datetime import datetime, timedelta
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, computed_field, field_serializer, field_validator, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, computed_field, field_serializer, field_validator
 
+# Units of measure
 
-# ============================================================
-# Единицы измерения
-# ============================================================
 
 class UnitCategory(Enum):
+    """Physical categories supported by the PPR unit catalog."""
+
     LENGTH = "length"
     AREA = "area"
     VOLUME = "volume"
@@ -20,7 +22,9 @@ class UnitCategory(Enum):
 
 
 class Unit:
-    __slots__ = ("label", "category")
+    """A labeled unit of measure with a physical category."""
+
+    __slots__ = ("category", "label")
 
     def __init__(self, label: str, category: UnitCategory):
         self.label = label
@@ -40,6 +44,7 @@ class Unit:
     def __hash__(self) -> int:
         return hash(self.label)
 
+
 UnitField = Annotated[
     Unit,
     WithJsonSchema({"type": "string", "examples": ["м³", "м²", "шт."]}),
@@ -47,6 +52,8 @@ UnitField = Annotated[
 
 
 class Units:
+    """Canonical units accepted by PPR model serialization and validation."""
+
     M = Unit("м", UnitCategory.LENGTH)
     MM = Unit("мм", UnitCategory.LENGTH)
     MP = Unit("м.п.", UnitCategory.LENGTH)
@@ -77,32 +84,36 @@ class Units:
 
     @staticmethod
     def get_unit_by_label(label: str) -> Unit:
+        """Return the matching canonical unit or the unknown-unit sentinel."""
         for attr in dir(Units):
             unit = getattr(Units, attr)
-            if isinstance(unit, Unit) and (
-                unit.label == label or unit.label.rstrip(".") == label
-            ):
+            if isinstance(unit, Unit) and (unit.label == label or unit.label.rstrip(".") == label):
                 return unit
         return Units.UNKNOWN
 
 
-# ============================================================
-# Enum'ы
-# ============================================================
+# Enumerations
 
-class PPRType(str, Enum):
+
+class PPRType(StrEnum):
+    """Completeness classifications for a work execution plan."""
+
     FULL = "full"
     PARTIAL = "partial"
     UNKNOWN = "unknown"
 
 
-class ResourceKind(str, Enum):
+class ResourceKind(StrEnum):
+    """Kinds of resources allocated to a construction task."""
+
     LABOR = "labor"
     MACHINERY = "machinery"
     MATERIAL = "material"
 
 
-class ObjectType(str, Enum):
+class ObjectType(StrEnum):
+    """Supported construction object categories in their user-facing language."""
+
     HOUSING = "Жильё"
     EDUCATION = "Образование"
     HEALTHCARE = "Здравоохранение"
@@ -114,12 +125,12 @@ class ObjectType(str, Enum):
     ROADS = "Дороги"
 
 
-# ============================================================
-# Базовые миксины
-# ============================================================
+# Shared mixins
+
 
 class Temporal(BaseModel):
-    """Миксин для сущностей с временны́ми рамками."""
+    """Mixin for domain entities that may have a start and stop timestamp."""
+
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     start_datetime: datetime | None = None
@@ -128,13 +139,15 @@ class Temporal(BaseModel):
     @computed_field
     @property
     def duration(self) -> timedelta | None:
+        """Return the duration when both timestamps are available."""
         if self.start_datetime is None or self.stop_datetime is None:
             return None
         return self.stop_datetime - self.start_datetime
 
 
 class UnitMixin(BaseModel):
-    """Миксин с Unit, который умеет сериализоваться в строку."""
+    """Serialize and validate custom Unit instances in Pydantic models."""
+
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     @field_serializer("unit", check_fields=False)
@@ -151,12 +164,12 @@ class UnitMixin(BaseModel):
         return Units.UNKNOWN
 
 
-# ============================================================
-# Модели
-# ============================================================
+# Domain models
+
 
 class Allocation(UnitMixin, Temporal):
-    """Выделение ресурса на операцию."""
+    """A resource allocation assigned to one construction task."""
+
     resource_name: str
     resource_kind: ResourceKind
     quantity: float | None = None
@@ -165,24 +178,27 @@ class Allocation(UnitMixin, Temporal):
 
 
 class Task(UnitMixin, Temporal):
-    """Операция внутри вида работ."""
+    """An operation within a construction work type."""
+
     name: str
     unit: UnitField
     volume: float | None = None
-    measure_multiplier: float | None = None 
+    measure_multiplier: float | None = None
     sequence_order: int | None = None
-    allocations: list[Allocation] = []
+    allocations: list[Allocation] = Field(default_factory=list)
 
 
 class Job(Temporal):
-    """Вид работ."""
+    """A construction work type composed of tasks."""
+
     name: str
     matched_catalog_code: str | None = None
-    tasks: list[Task] = []
+    tasks: list[Task] = Field(default_factory=list)
 
 
 class PPR(Temporal):
-    """Проект производства работ."""
+    """A work execution plan composed of construction jobs."""
+
     name: str
     document_type: PPRType = PPRType.UNKNOWN
-    jobs: list[Job] = []
+    jobs: list[Job] = Field(default_factory=list)

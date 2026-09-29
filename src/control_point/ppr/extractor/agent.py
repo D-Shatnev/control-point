@@ -1,45 +1,41 @@
-from dataclasses import dataclass
-from pathlib import Path
+"""Factory for the existing PPR extraction agent and its VLM provider."""
 
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from control_point.ppr.models import PPR
+from control_point.ppr.extractor.dependencies import PPRDeps
 from control_point.ppr.extractor.tools import describe_pages, get_pages_content
-from control_point.prompts.agent import INSTRUCTIONS
-from control_point.constants import VLLM_API_KEY, VLLM_BASE_URL, VLLM_MODEL_CLIENT_NAME
+from control_point.ppr.models import PPR
+from control_point.ppr.prompts import load_extraction_instructions
+from control_point.vlm.config import VLMSettings, get_vlm_settings
 
 
-@dataclass
-class PPRDeps:
-    pdf_path: Path
-    tables_map: dict[int, bool]
-
-
-def get_agent():
+def get_agent(settings: VLMSettings | None = None) -> Agent:
+    """Create the existing PPR extraction agent from validated VLM settings."""
+    settings = settings or get_vlm_settings()
     provider = OpenAIProvider(
-        base_url=VLLM_BASE_URL,
-        api_key=VLLM_API_KEY,
+        base_url=settings.base_url,
+        api_key=settings.api_key,
     )
 
     model = OpenAIChatModel(
-        VLLM_MODEL_CLIENT_NAME,
+        settings.model,
         provider=provider,
     )
 
     agent = Agent(
         model=model,
         deps_type=PPRDeps,
-        instructions=INSTRUCTIONS,
+        instructions=load_extraction_instructions(),
         tools=[describe_pages, get_pages_content],
         output_type=PPR,
         retries={"output": 3},
         model_settings={
-        "extra_body": {
-            "enable_thinking": False,
-        }
-    },
+            "extra_body": {
+                "enable_thinking": False,
+            }
+        },
         # capabilities=[ProcessEventStream(debug_handler)]
     )
     return agent

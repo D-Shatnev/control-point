@@ -1,4 +1,4 @@
-"""Маппинг PPR-домена (Job/Task/Allocation) в данные для записи stage."""
+"""Map PPR jobs, tasks, and allocations to persistence-ready stage drafts."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from datetime import date
 from control_point.ppr.models import Job, ResourceKind, Units
 from control_point.equipment_matcher import match_equipment_class
 
-
 _EQUIPMENT_UNITS = (Units.MAN_HOUR, Units.MACH_HOUR)
 _DEFAULT_MACHINE_HOURS = 0.1
 
@@ -15,7 +14,14 @@ _DEFAULT_MACHINE_HOURS = 0.1
 StageDraft = tuple[str, date, date, dict[str, float]]
 
 
+class PPRStageMappingError(ValueError):
+    """Raised when a PPR job cannot form a valid project baseline stage."""
+
+
 def job_to_stage_draft(job: Job) -> StageDraft:
+    """Map one dated PPR job to the stage persistence contract."""
+    if job.start_datetime is None or job.stop_datetime is None:
+        raise PPRStageMappingError(f"Job {job.name!r} cannot become a project stage without start and stop datetimes")
     hours: dict[str, float] = {}
     for task in job.tasks:
         for alloc in task.allocations:
@@ -35,4 +41,5 @@ def job_to_stage_draft(job: Job) -> StageDraft:
 
 
 def jobs_to_stage_drafts(jobs: list[Job]) -> list[StageDraft]:
+    """Map all PPR jobs to baseline stage drafts."""
     return [job_to_stage_draft(job) for job in jobs]

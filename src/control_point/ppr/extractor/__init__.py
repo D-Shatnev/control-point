@@ -1,3 +1,6 @@
-from .extractor import PPRExtractor
+"""Public entry points for extracting a PPR domain model from PDF."""
 
-__all__ = ["PPRExtractor"]
+from control_point.ppr.extractor.dependencies import PPRDeps
+from control_point.ppr.extractor.extractor import PPRExtractor
+
+__all__ = ["PPRDeps", "PPRExtractor"]
