@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from control_point.analytics.models import ActiveStagesPatch, AnalyticsTimeline
 
@@ -21,7 +21,7 @@ class ActiveStageResolution:
                         stage.starts_at,
                         stage.deadline_at,
                         hour.starts_at,
-                        hour.starts_at + timedelta(hours=1),
+                        hour.ends_at,
                     )
                 )
                 for hour in timeline.hours

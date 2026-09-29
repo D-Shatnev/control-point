@@ -26,6 +26,7 @@ from control_point.analytics.models import (
     StatusPatch,
     TimelineHour,
     UnplannedResource,
+    UnplannedResourceReason,
     WorkingCalendarPatch,
     WorkingSchedule,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "StatusPatch",
     "TimelineHour",
     "UnplannedResource",
+    "UnplannedResourceReason",
     "WorkingCalendarCalculation",
     "WorkingCalendarPatch",
     "WorkingSchedule",

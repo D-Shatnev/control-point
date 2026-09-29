@@ -12,6 +12,8 @@ class DataQualityCalculation:
 
     def calculate(self, timeline: AnalyticsTimeline, calendar: WorkingCalendarPatch) -> DataQualityPatch:
         """Return merged blind-spot intervals for unobserved working-hour windows."""
+        if not timeline.hours:
+            return DataQualityPatch(blind_spots=(), is_data_unavailable=True)
         blind_spots: list[BlindSpot] = []
         gap_start = None
         gap_end = None

@@ -13,6 +13,8 @@ from control_point.analytics.models import (
     AnalyticsTimeline,
     BaselineStage,
     UnplannedResource,
+    UnplannedResourceReason,
+    WorkingCalendarPatch,
 )
 from control_point.equipment import EquipmentClass
 
@@ -24,6 +26,7 @@ class ResourceAllocation:
         self,
         timeline: AnalyticsTimeline,
         active_stages: ActiveStagesPatch,
+        calendar: WorkingCalendarPatch,
     ) -> AllocationPatch:
         """Return allocations, resolving ties equally and capping by remaining demand."""
         stages_by_id = {stage.id: stage for stage in timeline.baseline_stages}
@@ -33,17 +36,30 @@ class ResourceAllocation:
         for hour in timeline.hours:
             active_stage_ids = active_stages.active_stage_ids_by_hour[hour.starts_at]
             for equipment_class, machine_hours in hour.confirmed_machine_hours.items():
+                if calendar.working_hours_by_hour[hour.starts_at] <= 0:
+                    unplanned_resources.append(
+                        UnplannedResource(
+                            hour.starts_at,
+                            equipment_class,
+                            machine_hours,
+                            UnplannedResourceReason.OFF_SHIFT_ACTIVITY,
+                        )
+                    )
+                    continue
                 candidates = [
                     stage_id
                     for stage_id in active_stage_ids
                     if self._remaining_hours(stages_by_id[stage_id], allocated, equipment_class) > 0
                 ]
                 if not candidates:
-                    unplanned_resources.append(UnplannedResource(hour.starts_at, equipment_class, machine_hours))
+                    unplanned_resources.append(
+                        UnplannedResource(hour.starts_at, equipment_class, machine_hours)
+                    )
                 else:
                     remaining_resource = self._allocate_by_risk(
                         timeline,
                         hour.starts_at,
+                        hour.ends_at,
                         equipment_class,
                         machine_hours,
                         candidates,
@@ -81,6 +97,7 @@ class ResourceAllocation:
         self,
         timeline: AnalyticsTimeline,
         window_start: datetime,
+        window_end: datetime,
         equipment_class: EquipmentClass,
         machine_hours: float,
         candidates: list[int | str],
@@ -89,6 +106,7 @@ class ResourceAllocation:
     ) -> float:
         """Allocate available hours to highest class-specific Nreq, sharing exact ties."""
         remaining_resource = machine_hours
+        allocated_in_window: defaultdict[int | str, float] = defaultdict(float)
         eligible = candidates
         while remaining_resource > 0 and eligible:
             risks = {
@@ -109,16 +127,56 @@ class ResourceAllocation:
             distributed = 0.0
             for stage_id in leaders:
                 stage = stages_by_id[stage_id]
-                allocation = min(share, self._remaining_hours(stage, allocated, equipment_class))
+                allocation = min(
+                    share,
+                    self._remaining_hours(stage, allocated, equipment_class),
+                    self._remaining_overlap_capacity(
+                        stage,
+                        timeline,
+                        window_start,
+                        window_end,
+                        machine_hours,
+                        allocated_in_window[stage_id],
+                    ),
+                )
                 allocated[stage_id][equipment_class] = allocated[stage_id].get(equipment_class, 0.0) + allocation
+                allocated_in_window[stage_id] += allocation
                 distributed += allocation
             remaining_resource -= distributed
             eligible = [
                 stage_id
                 for stage_id in eligible
                 if self._remaining_hours(stages_by_id[stage_id], allocated, equipment_class) > 0
+                and self._remaining_overlap_capacity(
+                    stages_by_id[stage_id],
+                    timeline,
+                    window_start,
+                    window_end,
+                    machine_hours,
+                    allocated_in_window[stage_id],
+                )
+                > 0
             ]
         return remaining_resource
+
+    @staticmethod
+    def _remaining_overlap_capacity(
+        stage: BaselineStage,
+        timeline: AnalyticsTimeline,
+        window_start: datetime,
+        window_end: datetime,
+        machine_hours: float,
+        allocated_in_window: float,
+    ) -> float:
+        """Limit one stage to its physical share of the current hour bucket."""
+        overlap_start = max(stage.starts_at, window_start)
+        overlap_end = min(stage.deadline_at, window_end)
+        working_overlap = WorkingCalendarCalculation.available_hours_between(
+            timeline,
+            overlap_start,
+            overlap_end,
+        )
+        return max(machine_hours * working_overlap - allocated_in_window, 0.0)
 
     def _resource_risk(
         self,

@@ -8,12 +8,26 @@ deterministic and independent of the database implementation.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import date, datetime, time
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time
 from enum import StrEnum
+from math import isfinite
 from types import MappingProxyType
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from control_point.equipment import EquipmentClass
+
+
+def _is_timezone_aware(value: datetime) -> bool:
+    """Return whether a datetime has a concrete UTC offset."""
+    return value.tzinfo is not None and value.utcoffset() is not None
+
+
+class UnplannedResourceReason(StrEnum):
+    """Why confirmed machine hours could not be allocated to a stage."""
+
+    OFF_SHIFT_ACTIVITY = "off_shift_activity"
+    NO_ACTIVE_DEMAND = "no_active_demand"
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,8 +62,10 @@ class ResourceRequirement:
         """Validate a resource requirement from the project baseline."""
         if not isinstance(self.equipment_class, EquipmentClass):
             raise TypeError("equipment_class must be an EquipmentClass")
-        if self.planned_hours < 0:
-            raise ValueError("planned_hours must not be negative")
+        if isinstance(self.planned_hours, bool) or not isinstance(self.planned_hours, (int, float)):
+            raise TypeError("planned_hours must be a finite number")
+        if not isfinite(self.planned_hours) or self.planned_hours < 0:
+            raise ValueError("planned_hours must be a finite non-negative number")
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +82,9 @@ class BaselineStage:
         """Validate timeline boundaries and prohibit duplicate resource classes."""
         if not self.name.strip():
             raise ValueError("stage name must not be blank")
-        if self.starts_at >= self.deadline_at:
+        if not _is_timezone_aware(self.starts_at) or not _is_timezone_aware(self.deadline_at):
+            raise ValueError("stage timestamps must be timezone-aware")
+        if self.starts_at.astimezone(UTC) >= self.deadline_at.astimezone(UTC):
             raise ValueError("starts_at must be earlier than deadline_at")
 
         classes = [requirement.equipment_class for requirement in self.resource_requirements]
@@ -83,6 +101,8 @@ class EquipmentFact:
 
     def __post_init__(self) -> None:
         """Validate counts and copy them into an immutable mapping snapshot."""
+        if not _is_timezone_aware(self.observed_at):
+            raise ValueError("observed_at must be timezone-aware")
         normalized_counts = dict(self.equipment_counts)
         for equipment_class, count in normalized_counts.items():
             if not isinstance(equipment_class, EquipmentClass):
@@ -101,12 +121,19 @@ class AnalyticsInput:
     """
 
     project_id: int | str
+    project_timezone: str
     working_schedule: WorkingSchedule
     baseline_stages: tuple[BaselineStage, ...]
     equipment_facts: tuple[EquipmentFact, ...]
 
     def __post_init__(self) -> None:
         """Ensure input collections are stable and stage identifiers are unique."""
+        if not isinstance(self.project_timezone, str) or not self.project_timezone.strip():
+            raise ValueError("project_timezone must be a non-empty IANA timezone name")
+        try:
+            ZoneInfo(self.project_timezone)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("project_timezone must be a valid IANA timezone name") from error
         object.__setattr__(self, "baseline_stages", tuple(self.baseline_stages))
         object.__setattr__(self, "equipment_facts", tuple(self.equipment_facts))
 
@@ -120,6 +147,7 @@ class TimelineHour:
     """Confirmed machine hours and observation availability in one hour window."""
 
     starts_at: datetime
+    ends_at: datetime
     confirmed_machine_hours: Mapping[EquipmentClass, float]
     has_observation: bool
 
@@ -130,17 +158,15 @@ class TimelineHour:
 
 @dataclass(frozen=True, slots=True)
 class AnalyticsTimeline:
-    """Immutable project context, observations, and their exact time boundaries.
-
-    starts_at and ends_at are the timestamps of the first and last equipment
-    observations. Hourly aggregation boundaries are stored in hours.
-    """
+    """Immutable project context and bucketed observations in the project timezone."""
 
     project_id: int | str
+    project_timezone: str
     working_schedule: WorkingSchedule
     baseline_stages: tuple[BaselineStage, ...]
     starts_at: datetime | None
-    ends_at: datetime | None
+    last_observed_at: datetime | None
+    analytics_as_of: datetime | None
     hours: tuple[TimelineHour, ...]
 
     def __post_init__(self) -> None:
@@ -148,18 +174,25 @@ class AnalyticsTimeline:
         object.__setattr__(self, "baseline_stages", tuple(self.baseline_stages))
         object.__setattr__(self, "hours", tuple(self.hours))
 
+    @property
+    def ends_at(self) -> datetime | None:
+        """Compatibility alias for the exact timestamp of the last observation."""
+        return self.last_observed_at
+
 
 @dataclass(frozen=True, slots=True)
 class WorkingCalendarPatch:
-    """Working-hour flags and available deadline capacity from the last fact."""
+    """Working bucket capacity and deadline availability from analytics_as_of."""
 
     as_of: datetime | None
     is_working_by_hour: Mapping[datetime, bool]
     available_hours_to_deadline_by_stage: Mapping[int | str, float]
+    working_hours_by_hour: Mapping[datetime, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Copy calendar mappings into an immutable patch."""
         object.__setattr__(self, "is_working_by_hour", MappingProxyType(dict(self.is_working_by_hour)))
+        object.__setattr__(self, "working_hours_by_hour", MappingProxyType(dict(self.working_hours_by_hour)))
         object.__setattr__(
             self,
             "available_hours_to_deadline_by_stage",
@@ -186,6 +219,7 @@ class UnplannedResource:
     window_start: datetime
     equipment_class: EquipmentClass
     machine_hours: float
+    reason: UnplannedResourceReason = UnplannedResourceReason.NO_ACTIVE_DEMAND
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +300,7 @@ class DataQualityPatch:
     """Visual-data availability issues detected in the project timeline."""
 
     blind_spots: tuple[BlindSpot, ...]
+    is_data_unavailable: bool = False
 
     def __post_init__(self) -> None:
         """Freeze the blind-spot sequence passed by callers."""
@@ -286,6 +321,7 @@ class StageStatusReason(StrEnum):
     """Machine-readable explanation of a stage dashboard status."""
 
     UNTRACKED = "untracked"
+    DATA_UNAVAILABLE = "data_unavailable"
     COMPLETED = "completed"
     OVERDUE = "overdue"
     DEADLINE_UNREACHABLE = "deadline_unreachable"

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from control_point.analytics.models import (
-    ActiveStagesPatch,
     AnalyticsTimeline,
+    DataQualityPatch,
     ProgressPatch,
     RiskPatch,
     StageStatus,
@@ -22,7 +22,7 @@ class StatusCalculation:
         timeline: AnalyticsTimeline,
         progress: ProgressPatch,
         risk: RiskPatch,
-        active_stages: ActiveStagesPatch,
+        data_quality: DataQualityPatch,
     ) -> StatusPatch:
         """Return statuses for stages and worst health among tracked project stages."""
         statuses = {
@@ -31,6 +31,7 @@ class StatusCalculation:
                 stage,
                 progress.by_stage[stage.id],
                 risk.by_stage[stage.id],
+                data_quality.is_data_unavailable,
             )
             for stage in timeline.baseline_stages
         }
@@ -38,7 +39,7 @@ class StatusCalculation:
             by_stage=statuses,
             global_health=self._global_health(status.status for status in statuses.values()),
             project_progress_percent=self._project_progress(progress),
-            current_stage_ids=self._current_stage_ids(timeline, active_stages),
+            current_stage_ids=self._current_stage_ids(timeline),
         )
 
     @staticmethod
@@ -47,10 +48,13 @@ class StatusCalculation:
         stage: object,
         progress: object,
         risk: object,
+        is_data_unavailable: bool,
     ) -> StageStatusInfo:
         """Classify one stage using the agreed precedence of edge conditions."""
         if progress.planned_hours == 0:
             return StageStatusInfo(StageStatus.UNTRACKED, StageStatusReason.UNTRACKED)
+        if is_data_unavailable:
+            return StageStatusInfo(StageStatus.UNTRACKED, StageStatusReason.DATA_UNAVAILABLE)
         if progress.remaining_hours <= 1e-9:
             return StageStatusInfo(StageStatus.COMPLETED, StageStatusReason.COMPLETED)
 
@@ -77,12 +81,15 @@ class StatusCalculation:
         return fact_hours / planned_hours * 100
 
     @staticmethod
-    def _current_stage_ids(timeline: AnalyticsTimeline, active_stages: ActiveStagesPatch) -> tuple[int | str, ...]:
-        """Return all stages active in the hour containing the last fact."""
-        if timeline.ends_at is None:
+    def _current_stage_ids(timeline: AnalyticsTimeline) -> tuple[int | str, ...]:
+        """Return stages active at the calculation boundary of confirmed buckets."""
+        if timeline.analytics_as_of is None:
             return ()
-        last_window_start = timeline.ends_at.replace(minute=0, second=0, microsecond=0)
-        return active_stages.active_stage_ids_by_hour[last_window_start]
+        return tuple(
+            stage.id
+            for stage in timeline.baseline_stages
+            if stage.starts_at <= timeline.analytics_as_of < stage.deadline_at
+        )
 
     @staticmethod
     def _global_health(statuses: object) -> StageStatus:

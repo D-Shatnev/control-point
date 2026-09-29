@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from control_point.analytics.models import AnalyticsTimeline, WorkingCalendarPatch
 
@@ -11,16 +12,16 @@ class WorkingCalendarCalculation:
     """Derive working timeline hours and deadline capacity from project schedule."""
 
     def calculate(self, timeline: AnalyticsTimeline) -> WorkingCalendarPatch:
-        """Return calendar facts measured from the exact last observed timestamp."""
-        as_of = timeline.ends_at
+        """Return calendar facts measured after the last confirmed hour bucket."""
+        as_of = timeline.analytics_as_of
         return WorkingCalendarPatch(
             as_of=as_of,
             is_working_by_hour={
-                hour.starts_at: self._intersects_working_time(
-                    hour.starts_at,
-                    hour.starts_at + timedelta(hours=1),
-                    timeline,
-                )
+                hour.starts_at: self.available_hours_between(timeline, hour.starts_at, hour.ends_at) > 0
+                for hour in timeline.hours
+            },
+            working_hours_by_hour={
+                hour.starts_at: self.available_hours_between(timeline, hour.starts_at, hour.ends_at)
                 for hour in timeline.hours
             },
             available_hours_to_deadline_by_stage={
@@ -60,27 +61,10 @@ class WorkingCalendarCalculation:
             current_date += timedelta(days=1)
         return available_hours
 
-    @classmethod
-    def _intersects_working_time(
-        cls,
-        interval_start: datetime,
-        interval_end: datetime,
-        timeline: AnalyticsTimeline,
-    ) -> bool:
-        """Return whether an hourly window overlaps a scheduled work interval."""
-        if not timeline.working_schedule.is_working_day(interval_start.date()):
-            return False
-        shift_start, shift_end = cls._shift_bounds(
-            interval_start.date(),
-            timeline.working_schedule.workday_start,
-            timeline,
-        )
-        return max(interval_start, shift_start) < min(interval_end, shift_end)
-
     @staticmethod
     def _shift_bounds(day: datetime.date, shift_start: time, timeline: AnalyticsTimeline) -> tuple[datetime, datetime]:
         """Build timezone-aware start and end datetimes for a scheduled working day."""
-        timezone = timeline.starts_at.tzinfo if timeline.starts_at is not None else None
+        timezone = ZoneInfo(timeline.project_timezone)
         start = datetime.combine(day, shift_start, tzinfo=timezone)
         end = datetime.combine(day, timeline.working_schedule.workday_end, tzinfo=timezone)
         return start, end

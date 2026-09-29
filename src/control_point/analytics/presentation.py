@@ -16,6 +16,8 @@ class ProjectStatusDTO:
     total_progress_percent: float | None
     global_health: str
     current_stage_ids: tuple[int | str, ...]
+    last_observed_at: str | None
+    analytics_as_of: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +62,7 @@ class UnplannedResourceDTO:
     equipment_class: str
     name: str
     machine_hours: float
+    reason: str
     message: str
 
 
@@ -111,18 +114,19 @@ class AnalyticsPresenter:
                 total_progress_percent=self._display_number(result.status.project_progress_percent),
                 global_health=result.status.global_health.value,
                 current_stage_ids=result.status.current_stage_ids,
+                last_observed_at=self._isoformat(result.timeline.last_observed_at),
+                analytics_as_of=self._isoformat(result.timeline.analytics_as_of),
             ),
             stages=tuple(self._stage_dto(result, stage) for stage in result.timeline.baseline_stages),
-            project_alerts=tuple(
-                self._blind_spot_alert(spot.starts_at, spot.ends_at) for spot in result.data_quality.blind_spots
-            ),
+            project_alerts=self._project_alerts(result),
             unplanned_resources_log=tuple(
                 UnplannedResourceDTO(
                     time=resource.window_start.isoformat(),
                     equipment_class=resource.equipment_class.value,
                     name=equipment_class_display_name(resource.equipment_class),
                     machine_hours=self._display_number(resource.machine_hours),
-                    message="Нецелевая техника на объекте. Риск простоя.",
+                    reason=resource.reason.value,
+                    message=self._unplanned_resource_message(resource.reason.value),
                 )
                 for resource in result.allocation.unplanned_resources
             ),
@@ -176,6 +180,31 @@ class AnalyticsPresenter:
                 "Расчёт на интервале ненадёжен."
             ),
         )
+
+    def _project_alerts(self, result: AnalyticsResult) -> tuple[AlertDTO, ...]:
+        """Render no-data and visual-gap conditions as project-level alerts."""
+        alerts = tuple(self._blind_spot_alert(spot.starts_at, spot.ends_at) for spot in result.data_quality.blind_spots)
+        if result.data_quality.is_data_unavailable:
+            return (
+                AlertDTO(
+                    type="data_unavailable",
+                    message="Нет визуальных данных за весь период мониторинга. Аналитика недоступна.",
+                ),
+                *alerts,
+            )
+        return alerts
+
+    @staticmethod
+    def _unplanned_resource_message(reason: str) -> str:
+        """Use a precise human-facing explanation for an unallocated resource."""
+        if reason == "off_shift_activity":
+            return "Техника зафиксирована вне рабочей смены и не начислена в факт этапа."
+        return "Нецелевая техника на объекте. Риск простоя."
+
+    @staticmethod
+    def _isoformat(value: datetime | None) -> str | None:
+        """Return an optional timestamp in the JSON representation."""
+        return value.isoformat() if value is not None else None
 
     @staticmethod
     def _display_number(value: float | None) -> float | None:

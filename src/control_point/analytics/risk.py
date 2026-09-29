@@ -24,7 +24,7 @@ class RiskCalculation:
         progress: ProgressPatch,
         calendar: WorkingCalendarPatch,
     ) -> RiskPatch:
-        """Return risk metrics using progress and calendar capacity measured at last fact."""
+        """Return risk metrics using progress and capacity measured at analytics_as_of."""
         stages_by_id = {stage.id: stage for stage in timeline.baseline_stages}
         return RiskPatch(
             by_stage={

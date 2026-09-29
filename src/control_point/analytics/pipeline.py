@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from control_point.analytics.allocation import ResourceAllocation
 from control_point.analytics.calendar import WorkingCalendarCalculation
@@ -30,21 +32,35 @@ class AnalyticsPipeline:
     def build_timeline(self, analytics_input: AnalyticsInput) -> AnalyticsTimeline:
         """Build immutable hourly physical observations from raw equipment facts.
 
-        All observations must be timezone-aware and use a shared UTC offset.
+        Every aware timestamp is normalized to the project's IANA timezone.
         Empty windows between the first and last observation are retained.
         """
-        facts = analytics_input.equipment_facts
+        timezone_name = analytics_input.project_timezone
+        timezone = ZoneInfo(timezone_name)
+        facts = tuple(
+            replace(fact, observed_at=fact.observed_at.astimezone(timezone))
+            for fact in analytics_input.equipment_facts
+        )
+        baseline_stages = tuple(
+            replace(
+                stage,
+                starts_at=stage.starts_at.astimezone(ZoneInfo.no_cache(timezone_name)),
+                deadline_at=stage.deadline_at.astimezone(ZoneInfo.no_cache(timezone_name)),
+            )
+            for stage in analytics_input.baseline_stages
+        )
         if not facts:
             return AnalyticsTimeline(
                 project_id=analytics_input.project_id,
+                project_timezone=analytics_input.project_timezone,
                 working_schedule=analytics_input.working_schedule,
-                baseline_stages=analytics_input.baseline_stages,
+                baseline_stages=baseline_stages,
                 starts_at=None,
-                ends_at=None,
+                last_observed_at=None,
+                analytics_as_of=None,
                 hours=(),
             )
 
-        self._validate_timezones(fact.observed_at for fact in facts)
         hourly_counts = self._max_counts_by_hour(facts)
         first_observed_at = min(fact.observed_at for fact in facts)
         last_observed_at = max(fact.observed_at for fact in facts)
@@ -53,13 +69,16 @@ class AnalyticsPipeline:
 
         return AnalyticsTimeline(
             project_id=analytics_input.project_id,
+            project_timezone=analytics_input.project_timezone,
             working_schedule=analytics_input.working_schedule,
-            baseline_stages=analytics_input.baseline_stages,
+            baseline_stages=baseline_stages,
             starts_at=first_observed_at,
-            ends_at=last_observed_at,
+            last_observed_at=last_observed_at,
+            analytics_as_of=(last_window_start + timedelta(hours=1)).astimezone(ZoneInfo.no_cache(timezone_name)),
             hours=tuple(
                 TimelineHour(
-                    window_start,
+                    window_start.astimezone(ZoneInfo.no_cache(timezone_name)),
+                    (window_start + timedelta(hours=1)).astimezone(ZoneInfo.no_cache(timezone_name)),
                     hourly_counts.get(window_start, {}),
                     window_start in hourly_counts,
                 )
@@ -71,11 +90,12 @@ class AnalyticsPipeline:
         """Build a timeline and apply every enrichment currently registered."""
         timeline = self.build_timeline(analytics_input)
         active_stages = ActiveStageResolution().calculate(timeline)
-        allocation = ResourceAllocation().calculate(timeline, active_stages)
         calendar = WorkingCalendarCalculation().calculate(timeline)
+        allocation = ResourceAllocation().calculate(timeline, active_stages, calendar)
         progress = ProgressCalculation().calculate(timeline, allocation)
         risk = RiskCalculation().calculate(timeline, progress, calendar)
-        status = StatusCalculation().calculate(timeline, progress, risk, active_stages)
+        data_quality = DataQualityCalculation().calculate(timeline, calendar)
+        status = StatusCalculation().calculate(timeline, progress, risk, data_quality)
         return AnalyticsResult(
             timeline=timeline,
             calendar=calendar,
@@ -83,7 +103,7 @@ class AnalyticsPipeline:
             allocation=allocation,
             progress=progress,
             risk=risk,
-            data_quality=DataQualityCalculation().calculate(timeline, calendar),
+            data_quality=data_quality,
             status=status,
             insights=InsightCalculation().calculate(timeline, progress, risk, status),
         )
@@ -92,28 +112,21 @@ class AnalyticsPipeline:
     def _max_counts_by_hour(
         analytics_input_facts: tuple[EquipmentFact, ...],
     ) -> dict[datetime, dict[EquipmentClass, int]]:
-        """Reduce every hour to maximum observed count for each equipment class."""
+        """Reduce project-local calendar hours to maximum observed class counts."""
         hourly_counts: defaultdict[datetime, dict[EquipmentClass, int]] = defaultdict(dict)
         for fact in analytics_input_facts:
-            window_start = fact.observed_at.replace(minute=0, second=0, microsecond=0)
+            window_start = fact.observed_at.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
             counts = hourly_counts[window_start]
             for equipment_class, count in fact.equipment_counts.items():
                 counts[equipment_class] = max(counts.get(equipment_class, 0), count)
         return dict(hourly_counts)
 
     @staticmethod
-    def _validate_timezones(observed_at_values: Iterator[datetime]) -> None:
-        """Reject naive datetimes and observations with different UTC offsets."""
-        observed_at = list(observed_at_values)
-        offsets = {timestamp.utcoffset() for timestamp in observed_at}
-        if any(timestamp.tzinfo is None or timestamp.utcoffset() is None for timestamp in observed_at):
-            raise ValueError("equipment facts must use timezone-aware observed_at values")
-        if len(offsets) != 1:
-            raise ValueError("equipment facts must use one UTC offset")
-
-    @staticmethod
-    def _hourly_windows(timeline_start: datetime, timeline_end: datetime) -> Iterator[datetime]:
-        """Yield every hourly window, including both timeline boundaries."""
+    def _hourly_windows(
+        timeline_start: datetime,
+        timeline_end: datetime,
+    ) -> Iterator[datetime]:
+        """Yield internal UTC keys for consecutive project-local hour buckets."""
         current = timeline_start
         while current <= timeline_end:
             yield current

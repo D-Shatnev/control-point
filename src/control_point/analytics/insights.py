@@ -60,7 +60,7 @@ class InsightCalculation:
     ) -> str:
         """Generate the agreed diagnosis for one status reason."""
         reason = status.reason
-        if reason.value in {"untracked", "completed", "on_track", "deadline_unreachable"}:
+        if reason.value in {"untracked", "data_unavailable", "completed", "on_track", "deadline_unreachable"}:
             return self._templates[reason.value]
         bottleneck_classes, bottleneck_hours = self._bottlenecks(progress)
         bottlenecks = self._format_bottlenecks(bottleneck_classes)
