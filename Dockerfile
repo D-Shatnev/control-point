@@ -26,4 +26,4 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD curl --fail --silent http://localhost:80/ > /dev/null || exit 1
 
-CMD ["uv", "run", "uvicorn", "control_point.web_interface.main:app", "--host", "0.0.0.0", "--port", "80"]
+CMD ["uv", "run", "uvicorn", "control_point.main:app", "--host", "0.0.0.0", "--port", "80"]
