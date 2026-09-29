@@ -1,9 +1,8 @@
 from datetime import datetime, timedelta
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, computed_field, field_serializer, field_validator, WithJsonSchema
-
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, computed_field, field_serializer, field_validator
 
 # ============================================================
 # Единицы измерения
@@ -20,7 +19,7 @@ class UnitCategory(Enum):
 
 
 class Unit:
-    __slots__ = ("label", "category")
+    __slots__ = ("category", "label")
 
     def __init__(self, label: str, category: UnitCategory):
         self.label = label
@@ -90,19 +89,19 @@ class Units:
 # Enum'ы
 # ============================================================
 
-class PPRType(str, Enum):
+class PPRType(StrEnum):
     FULL = "full"
     PARTIAL = "partial"
     UNKNOWN = "unknown"
 
 
-class ResourceKind(str, Enum):
+class ResourceKind(StrEnum):
     LABOR = "labor"
     MACHINERY = "machinery"
     MATERIAL = "material"
 
 
-class ObjectType(str, Enum):
+class ObjectType(StrEnum):
     HOUSING = "Жильё"
     EDUCATION = "Образование"
     HEALTHCARE = "Здравоохранение"
@@ -119,7 +118,7 @@ class ObjectType(str, Enum):
 # ============================================================
 
 class Temporal(BaseModel):
-    """Миксин для сущностей с временны́ми рамками."""
+    """Mixin for domain entities that may have a start and stop timestamp."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     start_datetime: datetime | None = None
@@ -134,7 +133,7 @@ class Temporal(BaseModel):
 
 
 class UnitMixin(BaseModel):
-    """Миксин с Unit, который умеет сериализоваться в строку."""
+    """Serialize and validate custom Unit instances in Pydantic models."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     @field_serializer("unit", check_fields=False)
@@ -156,7 +155,7 @@ class UnitMixin(BaseModel):
 # ============================================================
 
 class Allocation(UnitMixin, Temporal):
-    """Выделение ресурса на операцию."""
+    """A resource allocation assigned to one construction task."""
     resource_name: str
     resource_kind: ResourceKind
     quantity: float | None = None
@@ -169,20 +168,20 @@ class Task(UnitMixin, Temporal):
     name: str
     unit: UnitField
     volume: float | None = None
-    measure_multiplier: float | None = None 
+    measure_multiplier: float | None = None
     sequence_order: int | None = None
-    allocations: list[Allocation] = []
+    allocations: list[Allocation] = Field(default_factory=list)
 
 
 class Job(Temporal):
     """Вид работ."""
     name: str
     matched_catalog_code: str | None = None
-    tasks: list[Task] = []
+    tasks: list[Task] = Field(default_factory=list)
 
 
 class PPR(Temporal):
     """Проект производства работ."""
     name: str
     document_type: PPRType = PPRType.UNKNOWN
-    jobs: list[Job] = []
+    jobs: list[Job] = Field(default_factory=list)
