@@ -1,22 +1,22 @@
-"""Преобразование доменных моделей в API-схемы."""
+"""Domain models to API schemas conversion."""
 
 from __future__ import annotations
 
 import json
 
-from control_point.ppr.manager.ppr_manager import PPRManager
-from control_point.storage import Project, ProjectDocument
-from control_point.web_interface.api.schemas import (
+from control_point.api.schemas import (
     ObjectProfile,
     ProjectDocumentOut,
     ProjectOut,
     WorkingHoursSchema,
 )
-from control_point.web_interface.services import ProjectService
+from control_point.application.projects import ProjectService
+from control_point.ppr.manager.ppr_manager import PPRManager
+from control_point.storage import Project, ProjectDocument
 
 
 def project_to_out(project: Project) -> ProjectOut:
-    """Собрать ProjectOut из доменного Project."""
+    """Build a ProjectOut schema from a domain Project model."""
     profile = ObjectProfile.model_validate_json(project.context_json)
     return ProjectOut(
         id=project.id,
@@ -34,7 +34,7 @@ def project_to_out(project: Project) -> ProjectOut:
 
 
 def doc_to_out(doc: ProjectDocument) -> ProjectDocumentOut:
-    """Собрать ProjectDocumentOut из доменного ProjectDocument."""
+    """Build a ProjectDocumentOut schema from a domain ProjectDocument model."""
     jobs = [PPRManager.dict_to_job(j) for j in json.loads(doc.jobs)] if doc.jobs else []
     return ProjectDocumentOut(
         id=doc.id,

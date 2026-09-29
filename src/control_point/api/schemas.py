@@ -1,17 +1,17 @@
+"""API schemas for project and document management."""
+
 from datetime import datetime, time
-from pydantic import BaseModel, ConfigDict, model_validator
-
-from control_point.ppr.generator.geometry import ObjectProfile 
-from control_point.ppr.models import PPRType, Job
-from control_point.analytics import AnalyticsDashboard
-
-from pydantic import BaseModel, ConfigDict, model_validator, field_validator, field_serializer
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import BaseModel, ConfigDict, field_serializer, field_validator, model_validator
 
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.models import Job, PPRType
 
 
 class WorkingHoursSchema(BaseModel):
+    """Schema for project working hours."""
+
     model_config = ConfigDict(from_attributes=True)
 
     start: time | None = None
@@ -24,13 +24,13 @@ class WorkingHoursSchema(BaseModel):
             return None
         if isinstance(value, str):
             if len(value) != 5 or value[2] != ":":
-                raise ValueError("Время должно быть в формате HH:MM")
+                raise ValueError("Time must be in HH:MM format")
             hh, mm = value[:2], value[3:]
             if not (hh.isdigit() and mm.isdigit()):
-                raise ValueError("Время должно быть в формате HH:MM")
+                raise ValueError("Time must be in HH:MM format")
             h, m = int(hh), int(mm)
             if not (0 <= h <= 23 and 0 <= m <= 59):
-                raise ValueError("Некорректное время")
+                raise ValueError("Invalid time")
             return time(h, m)
         return value
 
@@ -41,12 +41,15 @@ class WorkingHoursSchema(BaseModel):
     @model_validator(mode="after")
     def _check(self):
         if (self.start is None) != (self.end is None):
-            raise ValueError("start и end должны быть оба заданы или оба None")
+            raise ValueError("Both start and end must be set, or both must be None")
         if self.start is not None and self.start >= self.end:
-            raise ValueError("start должен быть строго меньше end")
+            raise ValueError("start must be strictly less than end")
         return self
 
+
 class ProjectOut(BaseModel):
+    """Output schema for a project."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -56,9 +59,12 @@ class ProjectOut(BaseModel):
     timezone: str
     created_at: datetime
     profile: ObjectProfile
+    has_document: bool
 
 
 class ProjectCreate(BaseModel):
+    """Schema for creating a new project."""
+
     name: str
     address: str
     working_hours: WorkingHoursSchema
@@ -70,28 +76,34 @@ class ProjectCreate(BaseModel):
     def _check_tz(cls, value: str) -> str:
         try:
             ZoneInfo(value)
-        except ZoneInfoNotFoundError:
-            raise ValueError("Некорректная IANA timezone")
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("Invalid IANA timezone") from error
         return value
 
 
 class ProjectUpdate(BaseModel):
+    """Schema for updating an existing project."""
+
     name: str | None = None
     address: str | None = None
     working_hours: WorkingHoursSchema | None = None
 
 
 class ProjectDocumentUpdate(BaseModel):
+    """Schema for updating a project document."""
+
     jobs: list[Job]
 
     @model_validator(mode="after")
     def _check(self):
         if self.jobs is None:
-            raise ValueError("jobs обязателен")
+            raise ValueError("jobs is required")
         return self
-    
+
 
 class ProjectDocumentOut(BaseModel):
+    """Output schema for a project document."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int

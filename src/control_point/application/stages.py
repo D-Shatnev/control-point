@@ -1,4 +1,4 @@
-"""Сервис этапов: обёртка над ControlPointStorage."""
+"""Stage and equipment application workflows."""
 
 from __future__ import annotations
 
@@ -9,31 +9,34 @@ from control_point.storage import ControlPointStorage, ProjectStage, StageEquipm
 
 @lru_cache(maxsize=1)
 def _storage() -> ControlPointStorage:
-    """Единственный экземпляр ControlPointStorage на процесс."""
+    """Return the process-wide storage instance."""
     return ControlPointStorage()
 
 
 class StageService:
-    """Обёртка над ControlPointStorage для этапов и оборудования."""
+    """Provide stage and equipment persistence operations."""
 
-    # ---------- чтение ----------
+    # ---------- read ----------
 
     @staticmethod
     def list_stages(project_id: int) -> list[ProjectStage]:
+        """List every stage belonging to a project."""
         return _storage().list_stages(project_id)
 
     @staticmethod
     def list_equipment(stage_id: int) -> list[StageEquipmentHours]:
+        """List planned equipment requirements for a stage."""
         return _storage().list_stage_equipment_hours(stage_id)
 
     @staticmethod
     def get_stage(stage_id: int) -> ProjectStage | None:
+        """Return a stage or ``None`` when it does not exist."""
         try:
             return _storage().get_stage(stage_id)
         except KeyError:
             return None
 
-    # ---------- изменение ----------
+    # ---------- write ----------
 
     @staticmethod
     def update_stage(
@@ -43,6 +46,7 @@ class StageService:
         planned_start_date=None,
         planned_end_date=None,
     ) -> ProjectStage | None:
+        """Update selected stage values or return ``None`` for invalid input."""
         try:
             return _storage().update_stage(
                 stage_id,
@@ -61,10 +65,10 @@ class StageService:
         machine_hours: float | None = None,
         new_equipment_name: str | None = None,
     ) -> StageEquipmentHours | None:
-        """Обновить machine_hours и/или переименовать оборудование.
+        """Update equipment hours and optionally rename its stored record.
 
-        При переименовании: удаляет старую запись и создаёт новую.
-        Возвращает None, если старая запись не найдена или коллизия имён.
+        A rename replaces the old record. ``None`` indicates a missing source
+        record or a collision with an existing target name.
         """
         storage = _storage()
         try:
@@ -78,7 +82,7 @@ class StageService:
         if target_name == equipment_name:
             return storage.set_stage_equipment_hours(stage_id, equipment_name, target_hours)
 
-        # Переименование: удалить старую, создать новую.
+        # Renaming replaces the existing record.
         try:
             storage.delete_stage_equipment_hours(stage_id, equipment_name)
         except KeyError:
@@ -86,6 +90,6 @@ class StageService:
         try:
             return storage.set_stage_equipment_hours(stage_id, target_name, target_hours)
         except ValueError:
-            # Откатить: вернуть старую запись
+            # Restore the original record when the replacement collides.
             storage.set_stage_equipment_hours(stage_id, equipment_name, current.machine_hours)
             return None

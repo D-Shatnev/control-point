@@ -1,10 +1,15 @@
-"""Сервис проектов: обёртка над ControlPointStorage."""
+"""Project, document, profile, and fact application workflows."""
 
 from __future__ import annotations
 
 import json
 from functools import lru_cache
 
+from control_point.ppr.generator.calculator import recalculate_job
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.manager.ppr_manager import PPRManager
+from control_point.ppr.manager.stage_mapper import jobs_to_stage_drafts
+from control_point.ppr.models import PPR, Job, PPRType
 from control_point.storage import (
     ControlPointStorage,
     Fact,
@@ -12,57 +17,64 @@ from control_point.storage import (
     FactDetectionInput,
     Project,
     ProjectDocument,
-)
-# from control_point.storage.storage import StageDraft
-from control_point.ppr.models import PPR, PPRType
-from control_point.ppr.manager.ppr_manager import PPRManager
-from control_point.ppr.generator.calculator import recalculate_job
-from control_point.ppr.manager.stage_mapper import jobs_to_stage_drafts
-from control_point.web_interface.api.schemas import (
-    ObjectProfile,
-    ProjectCreate,
-    ProjectDocumentUpdate,
-    ProjectUpdate,
+    WorkingHours,
 )
 
 
 @lru_cache(maxsize=1)
 def _storage() -> ControlPointStorage:
-    """Единственный экземпляр ControlPointStorage на процесс."""
+    """Return the process-wide storage instance."""
     return ControlPointStorage()
 
 
 class ProjectService:
-    """Обёртка над ControlPointStorage для проектов и документов."""
+    """Coordinate project persistence with PPR and profile transformations."""
+
     @staticmethod
     def list_projects() -> list[Project]:
+        """List persisted projects."""
         return _storage().list_projects()
 
     @staticmethod
     def get_project(project_id: int) -> Project | None:
+        """Return a project or ``None`` when it does not exist."""
         try:
             return _storage().get_project(project_id)
         except KeyError:
             return None
 
     @staticmethod
-    def create_project(payload: ProjectCreate) -> Project:
+    def create_project(
+        name: str,
+        address: str,
+        working_hours: WorkingHours,
+        timezone: str,
+        profile: ObjectProfile | None,
+    ) -> Project:
+        """Create a project from transport-independent values."""
         return _storage().create_project(
-            name=payload.name.strip(),
-            address=payload.address.strip(),
-            working_hours=payload.working_hours,
-            timezone=payload.timezone,
-            context_json=payload.profile.model_dump_json() if payload.profile else ObjectProfile().model_dump_json(),
+            name=name.strip(),
+            address=address.strip(),
+            working_hours=working_hours,
+            timezone=timezone,
+            context_json=profile.model_dump_json() if profile else ObjectProfile().model_dump_json(),
         )
 
     @staticmethod
-    def update_project(project_id: int, payload: ProjectUpdate) -> Project | None:
+    def update_project(
+        project_id: int,
+        *,
+        name: str | None = None,
+        address: str | None = None,
+        working_hours: WorkingHours | None = None,
+    ) -> Project | None:
+        """Partially update project values without depending on HTTP schemas."""
         try:
             return _storage().update_project(
                 project_id,
-                name=payload.name,
-                address=payload.address,
-                working_hours=payload.working_hours,
+                name=name,
+                address=address,
+                working_hours=working_hours,
                 context_json=None,
             )
         except KeyError:
@@ -70,6 +82,7 @@ class ProjectService:
 
     @staticmethod
     def delete_project(project_id: int) -> bool:
+        """Delete a project and report whether it existed."""
         try:
             _storage().delete_project(project_id)
             return True
@@ -78,16 +91,19 @@ class ProjectService:
 
     @staticmethod
     def has_document(project_id: int) -> bool:
+        """Return whether a project has an associated source document."""
         return _storage().has_project_document(project_id)
 
     # ---------- document ----------
 
     @staticmethod
     def get_project_document(project_id: int) -> ProjectDocument | None:
+        """Return the project document when it exists."""
         return _storage().get_project_document(project_id)
 
     @staticmethod
     def create_project_document(project_id: int, ppr: PPR) -> ProjectDocument:
+        """Persist a generated or extracted PPR and its stage drafts."""
         jobs_json = json.dumps([PPRManager.job_to_dict(j) for j in ppr.jobs])
         doc_type = ppr.document_type.value if hasattr(ppr.document_type, "value") else str(ppr.document_type)
         drafts = jobs_to_stage_drafts(ppr.jobs)
@@ -100,12 +116,10 @@ class ProjectService:
         )
 
     @staticmethod
-    def update_project_document(
-        project_id: int,
-        payload: ProjectDocumentUpdate,
-    ) -> ProjectDocument | None:
-        jobs_json = json.dumps([PPRManager.job_to_dict(j) for j in payload.jobs])
-        drafts = jobs_to_stage_drafts(payload.jobs)
+    def update_project_document(project_id: int, jobs: list[Job]) -> ProjectDocument | None:
+        """Replace document jobs and synchronize its derived stage drafts."""
+        jobs_json = json.dumps([PPRManager.job_to_dict(job) for job in jobs])
+        drafts = jobs_to_stage_drafts(jobs)
         return _storage().update_project_document_with_stages(
             project_id=project_id,
             jobs=jobs_json,
@@ -116,6 +130,7 @@ class ProjectService:
 
     @staticmethod
     def add_context_info_to_project(project_id: int, context_info: ObjectProfile | None) -> Project | None:
+        """Store inferred site context when one is available."""
         if context_info is None:
             return ProjectService.get_project(project_id)
         try:
@@ -128,20 +143,15 @@ class ProjectService:
 
     @staticmethod
     def update_project_profile(project_id: int, profile: ObjectProfile) -> Project | None:
+        """Replace a profile and recalculate partial PPR jobs when necessary."""
         context_json = profile.model_dump_json()
 
-        def _recalc(jobs_json: str, context_json: str, document_type: str):
-            print(f"[RECALC] called: doc_type={document_type!r}")
+        def _recalculate_jobs(jobs_json: str, context_json: str, document_type: str):
             if document_type != PPRType.PARTIAL.value:
-                print(f"[RECALC] skipped: not PARTIAL")
                 return None
             obj_profile = ObjectProfile.model_validate_json(context_json)
-            jobs = [
-                recalculate_job(PPRManager.dict_to_job(j), obj_profile)
-                for j in json.loads(jobs_json)
-            ]
+            jobs = [recalculate_job(PPRManager.dict_to_job(j), obj_profile) for j in json.loads(jobs_json)]
             drafts = jobs_to_stage_drafts(jobs)
-            print(f"[RECALC] drafts={drafts}")
             return (
                 json.dumps([PPRManager.job_to_dict(j) for j in jobs]),
                 drafts,
@@ -151,7 +161,7 @@ class ProjectService:
             return _storage().update_project_profile(
                 project_id=project_id,
                 context_json=context_json,
-                recalculate_jobs=_recalc,
+                recalculate_jobs=_recalculate_jobs,
             )
         except KeyError:
             return None
@@ -166,6 +176,7 @@ class ProjectService:
         media_type: str,
         detections: list[FactDetectionInput],
     ) -> Fact:
+        """Persist one detected frame and its equipment detections."""
         return _storage().create_fact(
             project_id=project_id,
             captured_at=captured_at,
@@ -176,8 +187,10 @@ class ProjectService:
 
     @staticmethod
     def list_facts(project_id: int) -> list[Fact]:
+        """List stored observation facts for a project."""
         return _storage().list_facts(project_id)
 
     @staticmethod
     def list_fact_detections(fact_id: int) -> list[FactDetection]:
+        """List detections belonging to one stored observation fact."""
         return _storage().list_fact_detections(fact_id)

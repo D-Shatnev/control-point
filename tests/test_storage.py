@@ -84,6 +84,33 @@ def test_stage_equipment_hours_are_upserted_and_must_be_positive(storage: Contro
         storage.set_stage_equipment_hours(stage.id, "dump_truck", 0)
 
 
+def test_project_document_rebuilds_derived_stages(storage: ControlPointStorage) -> None:
+    """Keep the document and its derived stage baseline synchronized atomically."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    initial_drafts = [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0})]
+
+    document = storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        initial_drafts,
+    )
+    assert storage.has_project_document(project.id)
+    assert storage.get_project_document(project.id) == document
+
+    updated = storage.update_project_document_with_stages(
+        project.id,
+        "[{}]",
+        [("Foundation", date(2024, 3, 3), date(2024, 3, 4), {"crane": 4.0})],
+    )
+
+    assert updated is not None
+    assert updated.jobs == "[{}]"
+    assert [stage.name for stage in storage.list_stages(project.id)] == ["Foundation"]
+    assert storage.list_stage_equipment_hours(storage.list_stages(project.id)[0].id)[0].equipment_name == "crane"
+
+
 def test_update_stage_validates_resulting_date_interval(storage: ControlPointStorage) -> None:
     """Reject an update that would reverse a stage date interval."""
     project = storage.create_project("Construction site", PROJECT_ADDRESS)
@@ -110,9 +137,7 @@ def test_fact_is_immutable_and_keeps_image_and_detections(storage: ControlPointS
     assert stored.fact == fact
     assert stored.image.content == b"fact-image"
     assert stored.image.media_type == "image/png"
-    assert [(item.equipment_name, item.bbox) for item in stored.detections] == [
-        ("excavator", (1.0, 2.0, 30.0, 40.0))
-    ]
+    assert [(item.equipment_name, item.bbox) for item in stored.detections] == [("excavator", (1.0, 2.0, 30.0, 40.0))]
 
 
 def test_fact_on_stage_end_date_is_returned_for_stage(storage: ControlPointStorage) -> None:

@@ -1,4 +1,4 @@
-"""Сервис аналитики: сборка AnalyticsInput из БД и запуск пайплайна."""
+"""Analytics service: building AnalyticsInput from the database and running the pipeline."""
 
 from __future__ import annotations
 
@@ -16,20 +16,20 @@ from control_point.analytics import (
     ResourceRequirement,
     WorkingSchedule,
 )
+from control_point.application.stages import StageService
 from control_point.equipment import EquipmentClass
 from control_point.storage import ControlPointStorage
 from control_point.storage.models import FactDetection, Project
-from control_point.web_interface.services.stage_service import StageService
 
 
 @lru_cache(maxsize=1)
 def _storage() -> ControlPointStorage:
-    """Единственный экземпляр ControlPointStorage на процесс."""
+    """Single instance of ControlPointStorage per process."""
     return ControlPointStorage()
 
 
-# Расписание для проектов с круглосуточной сменой.
-# WorkingSchedule не принимает None, поэтому используем «весь день».
+# Schedule for projects with a round-the-clock shift.
+# WorkingSchedule does not accept None, so we use the entire day.
 _ROUND_THE_CLOCK = WorkingSchedule(
     workday_start=time(0, 0),
     workday_end=time(23, 59, 59),
@@ -37,21 +37,21 @@ _ROUND_THE_CLOCK = WorkingSchedule(
 
 
 def _to_utc(day, tz: ZoneInfo, at: time) -> datetime:
-    """Дата + время в зоне проекта → aware datetime в UTC."""
+    """Project timezone date and time to aware datetime in UTC."""
     return datetime.combine(day, at, tzinfo=tz).astimezone(UTC)
 
 
 class AnalyticsService:
-    """Собирает AnalyticsInput и вызывает AnalyticsPipeline."""
+    """Builds AnalyticsInput and executes AnalyticsPipeline."""
 
-    # ---------- публичное ----------
+    # ---------- Public ----------
 
     @staticmethod
     def build_input(project_id: int) -> AnalyticsInput:
-        """Собрать снимок БД в контракт AnalyticsInput.
+        """Build a database snapshot into the AnalyticsInput contract.
 
         Raises:
-            KeyError: если проект не существует.
+            KeyError: if the project does not exist.
         """
         project = _storage().get_project(project_id)
         tz = ZoneInfo(project.timezone)
@@ -69,17 +69,17 @@ class AnalyticsService:
 
     @staticmethod
     def analyze(project_id: int) -> AnalyticsResult:
-        """Собрать AnalyticsInput и выполнить полный расчёт."""
+        """Build AnalyticsInput and perform the full calculation."""
         analytics_input = AnalyticsService.build_input(project_id)
         return AnalyticsPipeline().calculate(analytics_input)
 
-    # ---------- приватное ----------
+    # ---------- Private ----------
 
     @staticmethod
     def _build_schedule(project: Project) -> WorkingSchedule:
-        """Преобразовать WorkingHours проекта в WorkingSchedule.
+        """Convert project WorkingHours to WorkingSchedule.
 
-        Круглосуточная смена (оба None) превращается в 00:00–23:59:59.
+        Round-the-clock shifts (both None) become 00:00-23:59:59.
         """
         wh = project.working_hours
         if wh.start is None or wh.end is None:
@@ -88,7 +88,7 @@ class AnalyticsService:
 
     @staticmethod
     def _build_baseline_stages(project_id: int, tz: ZoneInfo) -> list[BaselineStage]:
-        """Собрать baseline_stages из project_stages + stage_equipment_hours."""
+        """Build baseline_stages from project_stages and stage_equipment_hours."""
         stages = StageService.list_stages(project_id)
         result: list[BaselineStage] = []
         for stage in stages:
@@ -98,7 +98,7 @@ class AnalyticsService:
                 try:
                     equipment_class = EquipmentClass(eq.equipment_name)
                 except ValueError:
-                    # В БД лежит не-класс — пропускаем
+                    # DB contains a non-class value — skip it
                     continue
                 requirements.append(
                     ResourceRequirement(
@@ -119,7 +119,7 @@ class AnalyticsService:
 
     @staticmethod
     def _build_equipment_facts(project_id: int) -> list[EquipmentFact]:
-        """Собрать equipment_facts: по каждому факту — счётчики по EquipmentClass."""
+        """Build equipment_facts: counts by EquipmentClass for each fact."""
         storage = _storage()
         facts = storage.list_facts(project_id)
         result: list[EquipmentFact] = []
