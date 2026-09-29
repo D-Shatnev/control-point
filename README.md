@@ -18,7 +18,7 @@
 | 4 | `vlm` | PDF-страницы, изображения, промпты | JSON-ответы VLM (OpenAI-compatible API) | [vlm.md](docs/modules/vlm.md) |
 | 5 | `analytics` | факты (детекции техники) + baseline-этапы | `AnalyticsResult` (прогресс, риски, статусы, инсайты) | [analytics.md](docs/modules/analytics.md) |
 | 6 | `storage` | — | SQLite-хранилище проектов, этапов, фактов, детекций | [storage](src/control_point/storage/) |
-| 7 | `web_interface` (API + UI) | HTTP-запросы | REST API + Jinja/JS UI | [pipeline.md](docs/modules/pipeline.md) |
+| 7 | `web_interface` (API + UI) | HTTP-запросы | REST API + статический JS UI | [pipeline.md](docs/modules/pipeline.md) |
 
 ## Структура проекта
 
@@ -64,7 +64,13 @@ control-point/
 - **Qdrant** — векторная БД для RAG
 - **VLM-бэкенд** — OpenAI-compatible API
 
-## Быстрый старт (Docker)
+## Запуск в Docker
+
+`docker-compose.yml` поднимает два сервиса: API/UI и Qdrant. VLM в compose не
+входит: он должен быть доступен отдельно по OpenAI-compatible
+chat-completions endpoint. API-контейнер подключается к VLM на Docker host по
+`host.docker.internal` или к удалённому провайдеру через
+`VLLM_DOCKER_BASE_URL`.
 
 ```bash
 # 1. Получить веса моделей через Git LFS
@@ -74,53 +80,108 @@ git lfs pull
 # 2. Скопировать .env.example в .env
 cp .env.example .env
 
-# 3. Поднять стек
-docker compose up -d
+# 3. Указать VLM endpoint и ключ в .env.
+# Для VLM на Docker host оставьте VLLM_DOCKER_BASE_URL из .env.example.
+# Для удалённого провайдера укажите полный путь /v1/chat/completions.
 
-# 4. Проверить статус
+# 4. Собрать образ и поднять API/UI с Qdrant
+docker compose up -d --build
+
+# 5. Проверить статус и readiness API
 docker compose ps
-docker compose logs -f
-"""
+curl --fail http://localhost:${WEB_PORT:-80}/ready
+docker compose logs -f api
+```
 
 После запуска:
-- **UI**: http://localhost:8000 ?
-- **API (Swagger)**: http://localhost:8000/docs ?
-- **Qdrant**: http://localhost:6333 ?
+- **UI**: `http://localhost:${WEB_PORT:-80}/`
+- **API (Swagger)**: `http://localhost:${WEB_PORT:-80}/docs`
+- **liveness**: `http://localhost:${WEB_PORT:-80}/health`
+- **readiness**: `http://localhost:${WEB_PORT:-80}/ready`
+- **Qdrant**: `http://localhost:6333/dashboard`
 
-> Порты и URL — уточняются.
+`/health` проверяет, что HTTP-процесс жив. `/ready` дополнительно проверяет
+доступность SQLite persistence и используется Docker healthcheck.
+
+> Compose резервирует NVIDIA GPU для API, так как детектор по умолчанию
+> использует `cuda:0`. Для CPU-развёртывания требуется отдельная адаптация
+> `docker-compose.yml` и настройки detector device.
 
 ## Локальная разработка (без Docker)
 
-"""bash
+```bash
 # Установка зависимостей
 uv sync
 
-# Запуск приложения
-uv run python -m control_point.main
+# Запуск API и браузерного UI
+uv run uvicorn control_point.main:app --host 127.0.0.1 --port 8080
+
+# Проверка API
+curl --fail http://127.0.0.1:8080/ready
 ```
 
 ## Конфигурация (.env)
 
 ```text
 # Хранилище
-DB_PATH=data/db/control_point.sqlite3
+CONTROL_POINT_DB_PATH=data/db/control_point.db
 INPUT_DATA_DIR=data/input
 
-# Модели
-YOLO_MODEL_PATH=data/models/yolo/best.pt
-TABLE_CLASSIFIER_PATH=data/models/ppr/table_classifier.pt
+# Runtime limits
+CONTROL_POINT_MAX_UPLOAD_BYTES=20971520
+CONTROL_POINT_MAX_IMAGE_PIXELS=40000000
+CONTROL_POINT_MAX_FRAMES_PER_REQUEST=50
+CONTROL_POINT_MAX_CONCURRENT_OPERATIONS=2
 
-# VLM
-VLM_BASE_URL=http://localhost:8000/v1
-VLM_API_KEY=...
-VLM_MODEL=...
+# Классификатор таблиц ППР
+TABLES_DETECTION_MODEL_PATH=data/models/ppr/table_classifier.pt
+TABLES_DETECTOR_DEVICE=cpu
+
+# VLM для локального запуска: полный URL chat-completions endpoint
+VLLM_BASE_URL=http://localhost:8000/v1/chat/completions
+VLLM_API_KEY=...
+VLLM_MODEL_CLIENT_NAME=Qwen/Qwen3-VL-8B-Instruct
+
+# VLM для API в Docker: localhost контейнера не является Docker host
+VLLM_DOCKER_BASE_URL=http://host.docker.internal:8000/v1/chat/completions
 
 # RAG / Qdrant
-QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=...
+QDRANT_HOST=localhost
+QDRANT_PORT=6333
+EMBED_MODEL=sergeyzh/rubert-tiny-sts-v2
+RERANK_MODEL=sshalimov04/ru-reranker-edge-150m
 ```
 
-> Полный список переменных — в `.env.example`.
+Полный список переменных и значения по умолчанию — в [`.env.example`](.env.example).
+
+## Подготовка базы знаний RAG
+
+Генерация ППР из календарного плана использует Qdrant-коллекции `job_headers`
+и `job_leaves`. Их отсутствие приводит к ошибке обработки календаря. Проверить
+наличие коллекций можно так:
+
+```bash
+curl --fail http://localhost:6333/collections
+```
+
+Индексатор читает JSON-каталоги с именем `jobs_*.json` и создаёт обе
+коллекции. Запускайте его из checkout репозитория, а не из API-контейнера:
+скрипты исключены из Docker image.
+
+```bash
+# Если JSON уже подготовлены
+QDRANT_HOST=localhost QDRANT_PORT=6333 \
+uv run python scripts/knowledge_base/make_index.py /path/to/jobs-directory
+
+# Полностью пересобрать существующие коллекции (destructive)
+QDRANT_HOST=localhost QDRANT_PORT=6333 \
+uv run python scripts/knowledge_base/make_index.py /path/to/jobs-directory --replace
+```
+
+Подробнее о подготовке XML ФСНБ-2022 и JSON-каталогов — в
+[`scripts/knowledge_base/README.md`](scripts/knowledge_base/README.md). Даже с
+заполненным RAG VLM остаётся необходимым для работ, для которых не найден
+нормативный аналог.
 
 ## Модели
 
@@ -150,7 +211,7 @@ QDRANT_API_KEY=...
 
 ```bash
 # Линтинг
-uv run ruff check .
+uv run ruff check --fix src tests
 
 # Форматирование
 uv run ruff format .
