@@ -135,6 +135,15 @@ def roof_area(p: ObjectProfile) -> float:
     return building_footprint_area(p) * p.roof_slope_coef
 
 
+def landscaping_area(p: ObjectProfile) -> float:
+    """Return the open site area outside the building footprint in square metres.
+
+    Used as a lower-anchor scale for site-wide works (landscaping, planting,
+    paving) that have no dedicated geometry input of their own.
+    """
+    return max(0.0, site_area(p) - building_footprint_area(p))
+
+
 def compute_all(p: ObjectProfile) -> dict[str, float]:
     """Return all geometry metrics available for normative scaling."""
     return {
@@ -158,4 +167,5 @@ def compute_all(p: ObjectProfile) -> dict[str, float]:
         "wall_area": wall_area(p),
         "masonry_volume": masonry_volume(p),
         "roof_area": roof_area(p),
+        "landscaping_area": landscaping_area(p),
     }

@@ -32,19 +32,19 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("планировка", "площадь"): "grading_area",
     ("срезка", "грунт"): "grading_area",
     # Foundations
-    ("устройство", "фундамент"): "foundation_slab_volume",
     ("устройство", "плита"): "foundation_slab_volume",
-    ("бетонирование", "фундамент"): "foundation_slab_volume",
     ("бетонирование", "плита"): "foundation_slab_volume",
+    ("армирование", "плита"): "foundation_slab_volume",
     ("устройство", "подготовка"): "concrete_prep_volume",
     ("устройство", "основание"): "gravel_base_volume",
     ("устройство", "щебень"): "gravel_base_volume",
     ("устройство", "песок"): "sand_base_volume",
-    ("монтаж", "фундамент"): "foundation_slab_volume",
     ("монтаж", "плита"): "foundation_slab_volume",
     # Cast-in-place concrete
     ("бетонирование", "перекрытие"): "floor_slab_volume",
     ("бетонирование", "покрытие"): "floor_slab_volume",
+    ("устройство", "перекрытие"): "floor_slab_volume",
+    ("монтаж", "перекрытие"): "floor_slab_volume",
     # Walls
     ("кладка", "стена"): "masonry_volume",
     ("кладка", "перегородка"): "masonry_volume",
@@ -58,6 +58,14 @@ METRIC_MAP: dict[tuple[str, str], str] = {
     ("устройство", "перегородка"): "wall_area",
     ("облицовка", "стена"): "wall_area",
     ("облицовка", "фасад"): "wall_area",
+    ("штукатурка", "стена"): "wall_area",
+    ("окраска", "стена"): "wall_area",
+    ("шпатлевка", "стена"): "wall_area",
+    ("грунтовка", "стена"): "wall_area",
+    # Site enclosure and landscaping
+    ("устройство", "ограждение"): "site_perimeter",
+    ("возведение", "ограждение"): "site_perimeter",
+    ("благоустройство", "территория"): "landscaping_area",
     # Roofing
     ("устройство", "кровля"): "roof_area",
     ("монтаж", "кровля"): "roof_area",

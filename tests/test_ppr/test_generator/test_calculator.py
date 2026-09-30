@@ -5,6 +5,7 @@ import json
 from control_point.ppr import PPRManager
 from control_point.ppr.generator.calculator import recalculate_job
 from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.models import Allocation, Job, ResourceKind, Task, Units
 
 JOB_EXAMPLE = """
         {
@@ -152,6 +153,37 @@ def test_recalculating():
     assert r_job.tasks[0] != job.tasks[0]  # The task has a norm and can be recalculated.
     assert r_job.tasks[1] == job.tasks[1]  # The task has no norm and remains unchanged.
     assert r_job.tasks[2] == job.tasks[2]  # The task has no norm and remains unchanged.
+
+
+def test_recalculating_falls_back_to_standard_without_a_metric_match():
+    """Unmatched operations report the GESN per-unit rate instead of a false zero.
+
+    ``quantity=0`` would falsely imply an operation needs no machinery at all.
+    ``standard`` is a real per-unit norm from the source catalogue, so it is a
+    truthful lower-anchor prediction even without volume scaling.
+    """
+    job = Job(
+        name="Устройство свайного фундамента",
+        tasks=[
+            Task(
+                name="Забивка свай железобетонных",
+                unit=Units.PCS,
+                allocations=[
+                    Allocation(
+                        resource_name="Копровая установка",
+                        resource_kind=ResourceKind.MACHINERY,
+                        quantity=0,
+                        standard=1.2,
+                        unit=Units.MACH_HOUR,
+                    ),
+                ],
+            )
+        ],
+    )
+
+    r_job = recalculate_job(job, ObjectProfile())
+
+    assert r_job.tasks[0].allocations[0].quantity == 1.2
 
 
 def test_idempotency():
