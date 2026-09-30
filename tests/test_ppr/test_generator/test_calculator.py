@@ -158,8 +158,8 @@ def test_recalculating():
 def test_recalculating_falls_back_to_standard_without_a_metric_match():
     """Unmatched operations report the GESN per-unit rate instead of a false zero.
 
-    ``quantity=0`` would falsely imply an operation needs no machinery at all.
-    ``standard`` is a real per-unit norm from the source catalogue, so it is a
+    quantity=0 would falsely imply an operation needs no machinery at all.
+    standard is a real per-unit norm from the source catalogue, so it is a
     truthful lower-anchor prediction even without volume scaling.
     """
     job = Job(

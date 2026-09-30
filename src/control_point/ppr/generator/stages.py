@@ -107,7 +107,7 @@ STAGE_VERBS = {
     "закрепление",
     "устройство",
     "сборка",
-    # Site works (function as the operation name itself, not a separate verb+noun)
+    # Site works
     "благоустройство",
     "озеленение",
 }
