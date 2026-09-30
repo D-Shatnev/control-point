@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -133,11 +134,29 @@ class RagIndexBuilder:
                 )
 
             leaf_key = path_key(hierarchy)
-            if leaf_key in leaf_points:
-                # Source catalogues may repeat an identical normative work.  The
-                # input order is deterministic, so retaining its first entry
-                # produces one stable search target without aborting indexing.
+            new_tasks = job.get("tasks", [])
+            existing_leaf = leaf_points.get(leaf_key)
+            if existing_leaf is not None:
+                # Source catalogues repeat one normative work's path for each of
+                # its condition-specific variants (soil group, machine class,
+                # etc.). These variants share a path but carry distinct task
+                # data, so their tasks are merged into one leaf and later
+                # resolved per-stage by stages.collapse_tasks(). Only byte-for-
+                # byte identical tasks (true source duplication) are skipped so
+                # a repeated row cannot double-count inside the median.
+                merged_tasks = list(existing_leaf.payload["tasks"])
+                existing_signatures = {
+                    json.dumps(task, sort_keys=True, ensure_ascii=False) for task in merged_tasks
+                }
+                for task in new_tasks:
+                    signature = json.dumps(task, sort_keys=True, ensure_ascii=False)
+                    if signature in existing_signatures:
+                        continue
+                    existing_signatures.add(signature)
+                    merged_tasks.append(task)
+                existing_leaf.payload["tasks"] = merged_tasks
                 continue
+
             leaf_name = hierarchy[-1]
             leaf_points[leaf_key] = PointStruct(
                 id=point_id("leaf", leaf_key),
@@ -149,7 +168,7 @@ class RagIndexBuilder:
                     "code": job.get("matched_catalog_code"),
                     "full_name": full_name,
                     "ancestor_ids": ancestor_ids,
-                    "tasks": job.get("tasks", []),
+                    "tasks": list(new_tasks),
                 },
             )
 

@@ -266,8 +266,14 @@ def test_index_builder_reuses_unique_header_id_in_every_leaf_ancestor_list() -> 
     assert headers_by_name["монтаж"] in documents.leaves[1].payload["ancestor_ids"]
 
 
-def test_index_builder_keeps_first_exact_duplicate_path() -> None:
-    """An exact duplicate keeps the deterministic first source entry."""
+def test_index_builder_merges_tasks_for_repeated_leaf_path() -> None:
+    """Repeated normative-work paths merge their distinct task variants into one leaf.
+
+    GESN sources repeat the same work path once per condition-specific variant
+    (soil group, machine class, etc.). Their tasks must all reach the leaf so
+    stages.collapse_tasks() can later pick the per-stage median instead of the
+    first XML entry winning by input order.
+    """
     builder = RagIndexBuilder(settings(), client=FakeIndexClient(), embedder=FakeIndexEmbeddingModel())
 
     documents = builder.prepare_documents(
@@ -278,7 +284,23 @@ def test_index_builder_keeps_first_exact_duplicate_path() -> None:
     )
 
     assert len(documents.leaves) == 1
-    assert documents.leaves[0].payload["tasks"] == [{"name": "first"}]
+    assert documents.leaves[0].payload["tasks"] == [{"name": "first"}, {"name": "second"}]
+
+
+def test_index_builder_drops_byte_identical_duplicate_task() -> None:
+    """A truly identical task from a repeated path does not double-count in the median."""
+    builder = RagIndexBuilder(settings(), client=FakeIndexClient(), embedder=FakeIndexEmbeddingModel())
+
+    documents = builder.prepare_documents(
+        [
+            {"name": "[ГЭСН] Фундаменты / Монтаж конструкций", "tasks": [{"name": "first"}]},
+            {"name": "[ГЭСН] Фундаменты / Монтаж конструкций", "tasks": [{"name": "first"}]},
+            {"name": "[ГЭСН] Фундаменты / Монтаж конструкций", "tasks": [{"name": "second"}]},
+        ]
+    )
+
+    assert len(documents.leaves) == 1
+    assert documents.leaves[0].payload["tasks"] == [{"name": "first"}, {"name": "second"}]
 
 
 def test_index_builder_requires_explicit_replace_for_existing_collections() -> None:
