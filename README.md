@@ -168,13 +168,17 @@ curl --fail http://localhost:6333/collections
 коллекции. Запускайте его из checkout репозитория, а не из API-контейнера:
 скрипты исключены из Docker image.
 
+`docker-compose.yml` публикует Qdrant на `127.0.0.1:6333` (только loopback,
+недоступно снаружи хоста), поэтому индексатор можно запускать прямо на
+сервере с работающим `docker compose up`:
+
 ```bash
 # Если JSON уже подготовлены
-QDRANT_HOST=localhost QDRANT_PORT=6333 \
+QDRANT_HOST=127.0.0.1 QDRANT_PORT=6333 \
 uv run python scripts/knowledge_base/make_index.py /path/to/jobs-directory
 
 # Полностью пересобрать существующие коллекции (destructive)
-QDRANT_HOST=localhost QDRANT_PORT=6333 \
+QDRANT_HOST=127.0.0.1 QDRANT_PORT=6333 \
 uv run python scripts/knowledge_base/make_index.py /path/to/jobs-directory --replace
 ```
 
