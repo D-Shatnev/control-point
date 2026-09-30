@@ -209,4 +209,4 @@ class RagIndexBuilder:
     def _upsert_batches(self, collection: str, points: Sequence[PointStruct]) -> None:
         """Write deterministic points in bounded Qdrant batches."""
         for start in range(0, len(points), self.batch_size):
-            self.client.upsert(collection, points[start : start + self.batch_size])
+            self.client.upsert(collection, list(points[start : start + self.batch_size]))
