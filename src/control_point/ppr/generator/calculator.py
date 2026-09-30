@@ -131,7 +131,7 @@ def recalculate_job(job: Job, profile: ObjectProfile) -> Job:
                         Allocation(
                             resource_name=a.resource_name,
                             resource_kind=a.resource_kind,
-                            quantity=a.quantity,
+                            quantity=a.standard if a.standard is not None else a.quantity,
                             standard=a.standard,
                             unit=a.unit,
                             start_datetime=a.start_datetime,
