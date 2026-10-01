@@ -26,7 +26,7 @@ uv run python parse_ppr_base.py
 uv run python make_index.py
 
 # Пересборка поверх существующего индекса — с явным destructive-флагом.
-uv run python scripts/rag/make_index.py --replace
+uv run python make_index.py --replace
 ```
 
 `parse_ppr_base.py` читает XML из текущей директории и записывает JSON в `scripts/rag/base`. \ 
