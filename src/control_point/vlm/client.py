@@ -107,10 +107,15 @@ class VLMClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        endpoint = (
+            self.base_url
+            if self.base_url.rstrip("/").endswith("/chat/completions")
+            else f"{self.base_url.rstrip('/')}/chat/completions"
+        )
 
         try:
             response = self._http_post(
-                self.base_url+"chat/completions",
+                endpoint,
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {self.api_key}",

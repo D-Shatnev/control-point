@@ -239,6 +239,20 @@ class ControlPointStorage:
                 """,
                 (project_id, name, planned_start_date.isoformat(), planned_end_date.isoformat()),
             )
+            connection.execute(
+                """
+                INSERT INTO manual_project_stages (project_id, name, planned_start_date, planned_end_date)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, name, planned_start_date.isoformat(), planned_end_date.isoformat()),
+            )
+            connection.execute(
+                """
+                DELETE FROM suppressed_project_stages
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (project_id, name, planned_start_date.isoformat(), planned_end_date.isoformat()),
+            )
             return ProjectStage(int(cursor.lastrowid), project_id, name, planned_start_date, planned_end_date)
 
     def get_stage(self, stage_id: int) -> ProjectStage:
@@ -295,6 +309,38 @@ class ControlPointStorage:
         with self._database.connection() as connection:
             connection.execute(
                 """
+                UPDATE manual_project_stages
+                SET name = ?, planned_start_date = ?, planned_end_date = ?
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (
+                    updated.name,
+                    updated.planned_start_date.isoformat(),
+                    updated.planned_end_date.isoformat(),
+                    current.project_id,
+                    current.name,
+                    current.planned_start_date.isoformat(),
+                    current.planned_end_date.isoformat(),
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE manual_stage_equipment
+                SET stage_name = ?, planned_start_date = ?, planned_end_date = ?
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (
+                    updated.name,
+                    updated.planned_start_date.isoformat(),
+                    updated.planned_end_date.isoformat(),
+                    current.project_id,
+                    current.name,
+                    current.planned_start_date.isoformat(),
+                    current.planned_end_date.isoformat(),
+                ),
+            )
+            connection.execute(
+                """
                 UPDATE project_stages
                 SET name = ?, planned_start_date = ?, planned_end_date = ?
                 WHERE id = ?
@@ -309,7 +355,45 @@ class ControlPointStorage:
         Raises:
             KeyError: If the stage does not exist.
         """
-        self._delete_by_id("project_stages", stage_id, "stage")
+        with self._database.connection() as connection:
+            stage = self._get_row(
+                connection,
+                "SELECT project_id, name, planned_start_date, planned_end_date FROM project_stages WHERE id = ?",
+                (stage_id,),
+                "stage",
+            )
+            values = (stage["project_id"], stage["name"], stage["planned_start_date"], stage["planned_end_date"])
+            is_manual_stage = connection.execute(
+                """
+                SELECT 1 FROM manual_project_stages
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                values,
+            ).fetchone() is not None
+            connection.execute(
+                """
+                DELETE FROM manual_stage_equipment
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                values,
+            )
+            connection.execute(
+                """
+                DELETE FROM manual_project_stages
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                values,
+            )
+            if not is_manual_stage:
+                connection.execute(
+                    """
+                    INSERT INTO suppressed_project_stages (project_id, name, planned_start_date, planned_end_date)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(project_id, name, planned_start_date, planned_end_date) DO NOTHING
+                    """,
+                    values,
+                )
+            connection.execute("DELETE FROM project_stages WHERE id = ?", (stage_id,))
 
     def has_project_document(self, project_id: int) -> bool:
         """Return whether a project has an attached source document.
@@ -568,6 +652,7 @@ class ControlPointStorage:
                     jobs, drafts = recalculated
                     self._validate_json(jobs, "jobs")
                     connection.execute("UPDATE project_documents SET jobs = ? WHERE project_id = ?", (jobs, project_id))
+                    drafts = self._apply_equipment_overrides(connection, project_id, drafts)
                     connection.execute("DELETE FROM project_stages WHERE project_id = ?", (project_id,))
                     self._insert_stage_drafts(connection, project_id, drafts)
             project_row = self._get_row(
@@ -588,7 +673,16 @@ class ControlPointStorage:
         if machine_hours <= 0:
             raise ValueError("machine_hours must be greater than zero")
         with self._database.connection() as connection:
-            self._ensure_exists(connection, "project_stages", stage_id, "stage")
+            stage = self._get_row(
+                connection,
+                "SELECT project_id, name, planned_start_date, planned_end_date FROM project_stages WHERE id = ?",
+                (stage_id,),
+                "stage",
+            )
+            existed = connection.execute(
+                "SELECT 1 FROM stage_equipment_hours WHERE stage_id = ? AND equipment_name = ?",
+                (stage_id, equipment_name),
+            ).fetchone() is not None
             connection.execute(
                 """
                 INSERT INTO stage_equipment_hours (stage_id, equipment_name, machine_hours)
@@ -598,7 +692,61 @@ class ControlPointStorage:
                 """,
                 (stage_id, equipment_name, machine_hours),
             )
+            is_manual_stage = connection.execute(
+                """
+                SELECT 1 FROM manual_project_stages
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (stage["project_id"], stage["name"], stage["planned_start_date"], stage["planned_end_date"]),
+            ).fetchone() is not None
+            if is_manual_stage or not existed:
+                connection.execute(
+                    """
+                    INSERT INTO manual_stage_equipment
+                        (project_id, stage_name, planned_start_date, planned_end_date, equipment_name, machine_hours)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+                    DO UPDATE SET machine_hours = excluded.machine_hours
+                    """,
+                    (
+                        stage["project_id"], stage["name"], stage["planned_start_date"], stage["planned_end_date"],
+                        equipment_name, machine_hours,
+                    ),
+                )
+                connection.execute(
+                    """
+                    DELETE FROM suppressed_stage_equipment
+                    WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                      AND equipment_name = ?
+                    """,
+                    (
+                        stage["project_id"], stage["name"], stage["planned_start_date"], stage["planned_end_date"],
+                        equipment_name,
+                    ),
+                )
         return StageEquipmentHours(stage_id, equipment_name, machine_hours)
+
+    def set_stage_equipment_override(self, stage_id: int, equipment_name: str, machine_hours: float) -> None:
+        """Persist a manual value across profile-driven stage regeneration."""
+        self._validate_non_empty(equipment_name, "equipment_name")
+        if machine_hours <= 0:
+            raise ValueError("machine_hours must be greater than zero")
+        with self._database.connection() as connection:
+            stage = self._get_row(
+                connection,
+                "SELECT project_id, name FROM project_stages WHERE id = ?",
+                (stage_id,),
+                "stage",
+            )
+            connection.execute(
+                """
+                INSERT INTO stage_equipment_overrides (project_id, stage_name, equipment_name, machine_hours)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(project_id, stage_name, equipment_name)
+                DO UPDATE SET machine_hours = excluded.machine_hours
+                """,
+                (stage["project_id"], stage["name"], equipment_name, machine_hours),
+            )
 
     def get_stage_equipment_hours(self, stage_id: int, equipment_name: str) -> StageEquipmentHours:
         """Return planned hours for one equipment type on a stage.
@@ -635,12 +783,62 @@ class ControlPointStorage:
             KeyError: If the machine-hour record does not exist.
         """
         with self._database.connection() as connection:
+            stage = self._get_row(
+                connection,
+                "SELECT project_id, name, planned_start_date, planned_end_date FROM project_stages WHERE id = ?",
+                (stage_id,),
+                "stage",
+            )
             cursor = connection.execute(
                 "DELETE FROM stage_equipment_hours WHERE stage_id = ? AND equipment_name = ?",
                 (stage_id, equipment_name),
             )
             if cursor.rowcount == 0:
                 raise KeyError(f"stage equipment hours ({stage_id}, {equipment_name!r}) do not exist")
+            manual_equipment = connection.execute(
+                """
+                SELECT 1 FROM manual_stage_equipment
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                  AND equipment_name = ?
+                """,
+                (
+                    stage["project_id"],
+                    stage["name"],
+                    stage["planned_start_date"],
+                    stage["planned_end_date"],
+                    equipment_name,
+                ),
+            ).fetchone() is not None
+            connection.execute(
+                """
+                DELETE FROM manual_stage_equipment
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                  AND equipment_name = ?
+                """,
+                (
+                    stage["project_id"],
+                    stage["name"],
+                    stage["planned_start_date"],
+                    stage["planned_end_date"],
+                    equipment_name,
+                ),
+            )
+            if not manual_equipment:
+                connection.execute(
+                    """
+                    INSERT INTO suppressed_stage_equipment
+                        (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(project_id, stage_name, planned_start_date, planned_end_date, equipment_name) DO NOTHING
+                    """,
+                    (
+                        stage["project_id"],
+                        stage["name"],
+                        stage["planned_start_date"],
+                        stage["planned_end_date"],
+                        equipment_name,
+                    ),
+                )
 
     def get_stage_details(self, stage_id: int) -> StageWithEquipmentHours:
         """Return a stage together with all configured machine-hour values."""
@@ -805,6 +1003,94 @@ class ControlPointStorage:
                     """,
                     (stage_id, equipment_name, machine_hours),
                 )
+
+    @staticmethod
+    def _apply_equipment_overrides(
+        connection: sqlite3.Connection,
+        project_id: int,
+        drafts: Sequence[tuple[str, date, date, dict[str, float]]],
+    ) -> list[tuple[str, date, date, dict[str, float]]]:
+        """Apply manual values and entities to the generated stage drafts."""
+        rows = connection.execute(
+            """
+            SELECT stage_name, equipment_name, machine_hours
+            FROM stage_equipment_overrides
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        overrides = {(row["stage_name"], row["equipment_name"]): row["machine_hours"] for row in rows}
+        combined = {
+            (name, start_date, end_date): {
+                equipment_name: overrides.get((name, equipment_name), machine_hours)
+                for equipment_name, machine_hours in equipment_hours.items()
+            }
+            for name, start_date, end_date, equipment_hours in drafts
+        }
+        manual_stages = connection.execute(
+            """
+            SELECT name, planned_start_date, planned_end_date
+            FROM manual_project_stages
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        for stage in manual_stages:
+            key = (
+                stage["name"],
+                date.fromisoformat(stage["planned_start_date"]),
+                date.fromisoformat(stage["planned_end_date"]),
+            )
+            combined.setdefault(key, {})
+        manual_equipment = connection.execute(
+            """
+            SELECT stage_name, planned_start_date, planned_end_date, equipment_name, machine_hours
+            FROM manual_stage_equipment
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        for equipment in manual_equipment:
+            key = (
+                equipment["stage_name"],
+                date.fromisoformat(equipment["planned_start_date"]),
+                date.fromisoformat(equipment["planned_end_date"]),
+            )
+            combined.setdefault(key, {})[equipment["equipment_name"]] = equipment["machine_hours"]
+        suppressed_stages = connection.execute(
+            """
+            SELECT name, planned_start_date, planned_end_date
+            FROM suppressed_project_stages
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        for stage in suppressed_stages:
+            combined.pop(
+                (
+                    stage["name"],
+                    date.fromisoformat(stage["planned_start_date"]),
+                    date.fromisoformat(stage["planned_end_date"]),
+                ),
+                None,
+            )
+        suppressed_equipment = connection.execute(
+            """
+            SELECT stage_name, planned_start_date, planned_end_date, equipment_name
+            FROM suppressed_stage_equipment
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        for equipment in suppressed_equipment:
+            key = (
+                equipment["stage_name"],
+                date.fromisoformat(equipment["planned_start_date"]),
+                date.fromisoformat(equipment["planned_end_date"]),
+            )
+            if key in combined:
+                combined[key].pop(equipment["equipment_name"], None)
+        return [(name, start_date, end_date, equipment) for (name, start_date, end_date), equipment in combined.items()]
 
     def _delete_by_id(self, table_name: str, entity_id: int, entity_name: str) -> None:
         """Delete one row by identifier or report that it does not exist."""

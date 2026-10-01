@@ -91,6 +91,102 @@ def test_stage_equipment_hours_are_upserted_and_must_be_positive(storage: Contro
         storage.set_stage_equipment_hours(stage.id, "dump_truck", 0)
 
 
+def test_profile_update_reapplies_manual_equipment_override(storage: ControlPointStorage) -> None:
+    """Keep a manually entered machine-hour value when profile recalculation rebuilds stages."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0})],
+    )
+    original_stage = storage.list_stages(project.id)[0]
+    storage.set_stage_equipment_hours(original_stage.id, "excavator", 15.0)
+    storage.set_stage_equipment_override(original_stage.id, "excavator", 15.0)
+
+    storage.update_project_profile(
+        project.id,
+        '{"building_length_m": 100}',
+        lambda jobs, context_json, document_type: (
+            jobs,
+            [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
+        ),
+    )
+
+    rebuilt_stage = storage.list_stages(project.id)[0]
+    assert storage.list_stage_equipment_hours(rebuilt_stage.id)[0].machine_hours == 15.0
+
+
+def test_profile_update_retains_manually_added_stage_and_equipment(storage: ControlPointStorage) -> None:
+    """Keep user-created stages and equipment while replacing the generated baseline."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0})],
+    )
+    generated_stage = storage.list_stages(project.id)[0]
+    storage.set_stage_equipment_hours(generated_stage.id, "dump truck", 10.0)
+    manual_stage = storage.create_stage(project.id, "Manual stage", date(2024, 4, 1), date(2024, 4, 2))
+    storage.set_stage_equipment_hours(manual_stage.id, "crane", 12.0)
+
+    storage.update_project_profile(
+        project.id,
+        '{"building_length_m": 100}',
+        lambda jobs, context_json, document_type: (
+            jobs,
+            [("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
+        ),
+    )
+
+    stages = {stage.name: stage for stage in storage.list_stages(project.id)}
+    generated_equipment = {
+        item.equipment_name: item.machine_hours for item in storage.list_stage_equipment_hours(stages["Excavation"].id)
+    }
+    assert generated_equipment == {
+        "dump truck": 10.0,
+        "excavator": 30.0,
+    }
+    assert storage.list_stage_equipment_hours(stages["Manual stage"].id)[0].machine_hours == 12.0
+
+
+def test_profile_update_keeps_generated_stage_and_equipment_deleted(storage: ControlPointStorage) -> None:
+    """Do not restore generated entities that the user deliberately removed."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        [
+            ("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0, "dump truck": 10.0}),
+            ("Foundation", date(2024, 3, 3), date(2024, 3, 4), {"crane": 4.0}),
+        ],
+    )
+    stages = {stage.name: stage for stage in storage.list_stages(project.id)}
+    storage.delete_stage_equipment_hours(stages["Excavation"].id, "dump truck")
+    storage.delete_stage(stages["Foundation"].id)
+
+    storage.update_project_profile(
+        project.id,
+        '{"building_length_m": 100}',
+        lambda jobs, context_json, document_type: (
+            jobs,
+            [
+                ("Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0, "dump truck": 40.0}),
+                ("Foundation", date(2024, 3, 3), date(2024, 3, 4), {"crane": 20.0}),
+            ],
+        ),
+    )
+
+    rebuilt_stages = {stage.name: stage for stage in storage.list_stages(project.id)}
+    assert set(rebuilt_stages) == {"Excavation"}
+    assert storage.list_stage_equipment_hours(rebuilt_stages["Excavation"].id)[0].equipment_name == "excavator"
+
+
 def test_project_document_rebuilds_derived_stages(storage: ControlPointStorage) -> None:
     """Keep the document and its derived stage baseline synchronized atomically."""
     project = storage.create_project("Construction site", PROJECT_ADDRESS)

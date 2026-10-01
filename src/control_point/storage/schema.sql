@@ -70,6 +70,51 @@ CREATE TABLE IF NOT EXISTS stage_equipment_hours (
     PRIMARY KEY (stage_id, equipment_name)
 );
 
+CREATE TABLE IF NOT EXISTS stage_equipment_overrides (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
+    equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
+    machine_hours REAL NOT NULL CHECK (machine_hours > 0),
+    PRIMARY KEY (project_id, stage_name, equipment_name)
+);
+
+-- Entities created outside PPR generation must be restored after generated
+-- stages are rebuilt following a profile change.
+CREATE TABLE IF NOT EXISTS manual_project_stages (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    planned_start_date TEXT NOT NULL,
+    planned_end_date TEXT NOT NULL,
+    PRIMARY KEY (project_id, name, planned_start_date, planned_end_date)
+);
+
+CREATE TABLE IF NOT EXISTS manual_stage_equipment (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
+    planned_start_date TEXT NOT NULL,
+    planned_end_date TEXT NOT NULL,
+    equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
+    machine_hours REAL NOT NULL CHECK (machine_hours > 0),
+    PRIMARY KEY (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+);
+
+CREATE TABLE IF NOT EXISTS suppressed_project_stages (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    planned_start_date TEXT NOT NULL,
+    planned_end_date TEXT NOT NULL,
+    PRIMARY KEY (project_id, name, planned_start_date, planned_end_date)
+);
+
+CREATE TABLE IF NOT EXISTS suppressed_stage_equipment (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
+    planned_start_date TEXT NOT NULL,
+    planned_end_date TEXT NOT NULL,
+    equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
+    PRIMARY KEY (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+);
+
 CREATE TABLE IF NOT EXISTS context_images (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

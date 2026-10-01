@@ -80,7 +80,10 @@ class StageService:
         target_hours = machine_hours if machine_hours is not None else current.machine_hours
 
         if target_name == equipment_name:
-            return storage.set_stage_equipment_hours(stage_id, equipment_name, target_hours)
+            updated = storage.set_stage_equipment_hours(stage_id, equipment_name, target_hours)
+            if machine_hours is not None:
+                storage.set_stage_equipment_override(stage_id, equipment_name, target_hours)
+            return updated
 
         # Renaming replaces the existing record.
         try:
@@ -88,8 +91,11 @@ class StageService:
         except KeyError:
             return None
         try:
-            return storage.set_stage_equipment_hours(stage_id, target_name, target_hours)
+            updated = storage.set_stage_equipment_hours(stage_id, target_name, target_hours)
         except ValueError:
             # Restore the original record when the replacement collides.
             storage.set_stage_equipment_hours(stage_id, equipment_name, current.machine_hours)
             return None
+        if machine_hours is not None:
+            storage.set_stage_equipment_override(stage_id, target_name, target_hours)
+        return updated
