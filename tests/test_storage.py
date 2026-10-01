@@ -118,6 +118,75 @@ def test_profile_update_reapplies_manual_equipment_override(storage: ControlPoin
     assert storage.list_stage_equipment_hours(rebuilt_stage.id)[0].machine_hours == 15.0
 
 
+def test_profile_update_scopes_manual_hours_by_stage_dates(storage: ControlPointStorage) -> None:
+    """Apply a manual value only to the matching occurrence of a repeated stage name."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    drafts = [
+        ("Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0}),
+        ("Earthworks", date(2024, 4, 1), date(2024, 4, 2), {"excavator": 9.0}),
+    ]
+    storage.create_project_document_with_stages(project.id, "Initial PPR", "partial", "[]", drafts)
+    first_stage = storage.list_stages(project.id)[0]
+    storage.set_stage_equipment_hours(first_stage.id, "excavator", 15.0)
+    storage.set_stage_equipment_override(first_stage.id, "excavator", 15.0)
+
+    storage.update_project_profile(
+        project.id,
+        '{"building_length_m": 100}',
+        lambda jobs, context_json, document_type: (
+            jobs,
+            [
+                ("Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0}),
+                ("Earthworks", date(2024, 4, 1), date(2024, 4, 2), {"excavator": 40.0}),
+            ],
+        ),
+    )
+
+    hours_by_start = {
+        stage.planned_start_date: storage.list_stage_equipment_hours(stage.id)[0].machine_hours
+        for stage in storage.list_stages(project.id)
+    }
+    assert hours_by_start == {date(2024, 3, 1): 15.0, date(2024, 4, 1): 40.0}
+
+
+def test_profile_update_retains_edited_stage_structure_and_regenerates_untouched_equipment(
+    storage: ControlPointStorage,
+) -> None:
+    """Keep manually edited dates while refreshing equipment that was not manually changed."""
+    project = storage.create_project("Construction site", PROJECT_ADDRESS)
+    storage.create_project_document_with_stages(
+        project.id,
+        "Initial PPR",
+        "partial",
+        "[]",
+        [("Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 8.0})],
+    )
+    stage = storage.list_stages(project.id)[0]
+    storage.update_stage(
+        stage.id,
+        name="Adjusted earthworks",
+        planned_start_date=date(2024, 3, 5),
+        planned_end_date=date(2024, 3, 6),
+    )
+
+    storage.update_project_profile(
+        project.id,
+        '{"building_length_m": 100}',
+        lambda jobs, context_json, document_type: (
+            jobs,
+            [("Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
+        ),
+    )
+
+    rebuilt_stage = storage.list_stages(project.id)[0]
+    assert (rebuilt_stage.name, rebuilt_stage.planned_start_date, rebuilt_stage.planned_end_date) == (
+        "Adjusted earthworks",
+        date(2024, 3, 5),
+        date(2024, 3, 6),
+    )
+    assert storage.list_stage_equipment_hours(rebuilt_stage.id)[0].machine_hours == 30.0
+
+
 def test_profile_update_retains_manually_added_stage_and_equipment(storage: ControlPointStorage) -> None:
     """Keep user-created stages and equipment while replacing the generated baseline."""
     project = storage.create_project("Construction site", PROJECT_ADDRESS)

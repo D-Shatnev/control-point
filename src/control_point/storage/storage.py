@@ -307,6 +307,37 @@ class ControlPointStorage:
         )
         self._validate_stage_values(updated.name, updated.planned_start_date, updated.planned_end_date)
         with self._database.connection() as connection:
+            source_values = (
+                current.project_id,
+                current.name,
+                current.planned_start_date.isoformat(),
+                current.planned_end_date.isoformat(),
+            )
+            is_manual_stage = connection.execute(
+                """
+                SELECT 1 FROM manual_project_stages
+                WHERE project_id = ? AND name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                source_values,
+            ).fetchone() is not None
+            if not is_manual_stage:
+                connection.execute(
+                    """
+                    INSERT INTO generated_stage_structure_overrides
+                        (project_id, source_name, source_start_date, source_end_date,
+                         name, planned_start_date, planned_end_date)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(project_id, source_name, source_start_date, source_end_date)
+                    DO UPDATE SET name = excluded.name, planned_start_date = excluded.planned_start_date,
+                                  planned_end_date = excluded.planned_end_date
+                    """,
+                    (
+                        *source_values,
+                        updated.name,
+                        updated.planned_start_date.isoformat(),
+                        updated.planned_end_date.isoformat(),
+                    ),
+                )
             connection.execute(
                 """
                 UPDATE manual_project_stages
@@ -321,6 +352,32 @@ class ControlPointStorage:
                     current.name,
                     current.planned_start_date.isoformat(),
                     current.planned_end_date.isoformat(),
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE stage_equipment_overrides
+                SET stage_name = ?, planned_start_date = ?, planned_end_date = ?
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (
+                    updated.name,
+                    updated.planned_start_date.isoformat(),
+                    updated.planned_end_date.isoformat(),
+                    *source_values,
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE suppressed_stage_equipment
+                SET stage_name = ?, planned_start_date = ?, planned_end_date = ?
+                WHERE project_id = ? AND stage_name = ? AND planned_start_date = ? AND planned_end_date = ?
+                """,
+                (
+                    updated.name,
+                    updated.planned_start_date.isoformat(),
+                    updated.planned_end_date.isoformat(),
+                    *source_values,
                 ),
             )
             connection.execute(
@@ -734,18 +791,22 @@ class ControlPointStorage:
         with self._database.connection() as connection:
             stage = self._get_row(
                 connection,
-                "SELECT project_id, name FROM project_stages WHERE id = ?",
+                "SELECT project_id, name, planned_start_date, planned_end_date FROM project_stages WHERE id = ?",
                 (stage_id,),
                 "stage",
             )
             connection.execute(
                 """
-                INSERT INTO stage_equipment_overrides (project_id, stage_name, equipment_name, machine_hours)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(project_id, stage_name, equipment_name)
+                INSERT INTO stage_equipment_overrides
+                    (project_id, stage_name, planned_start_date, planned_end_date, equipment_name, machine_hours)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
                 DO UPDATE SET machine_hours = excluded.machine_hours
                 """,
-                (stage["project_id"], stage["name"], equipment_name, machine_hours),
+                (
+                    stage["project_id"], stage["name"], stage["planned_start_date"], stage["planned_end_date"],
+                    equipment_name, machine_hours,
+                ),
             )
 
     def get_stage_equipment_hours(self, stage_id: int, equipment_name: str) -> StageEquipmentHours:
@@ -1011,18 +1072,45 @@ class ControlPointStorage:
         drafts: Sequence[tuple[str, date, date, dict[str, float]]],
     ) -> list[tuple[str, date, date, dict[str, float]]]:
         """Apply manual values and entities to the generated stage drafts."""
+        structure_rows = connection.execute(
+            """
+            SELECT source_name, source_start_date, source_end_date, name, planned_start_date, planned_end_date
+            FROM generated_stage_structure_overrides
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        structures = {
+            (
+                row["source_name"],
+                date.fromisoformat(row["source_start_date"]),
+                date.fromisoformat(row["source_end_date"]),
+            ): (row["name"], date.fromisoformat(row["planned_start_date"]), date.fromisoformat(row["planned_end_date"]))
+            for row in structure_rows
+        }
         rows = connection.execute(
             """
-            SELECT stage_name, equipment_name, machine_hours
+            SELECT stage_name, planned_start_date, planned_end_date, equipment_name, machine_hours
             FROM stage_equipment_overrides
             WHERE project_id = ?
             """,
             (project_id,),
         ).fetchall()
-        overrides = {(row["stage_name"], row["equipment_name"]): row["machine_hours"] for row in rows}
+        overrides = {
+            (
+                row["stage_name"],
+                date.fromisoformat(row["planned_start_date"]),
+                date.fromisoformat(row["planned_end_date"]),
+                row["equipment_name"],
+            ): row["machine_hours"]
+            for row in rows
+        }
         combined = {
-            (name, start_date, end_date): {
-                equipment_name: overrides.get((name, equipment_name), machine_hours)
+            structures.get((name, start_date, end_date), (name, start_date, end_date)): {
+                equipment_name: overrides.get(
+                    (*structures.get((name, start_date, end_date), (name, start_date, end_date)), equipment_name),
+                    machine_hours,
+                )
                 for equipment_name, machine_hours in equipment_hours.items()
             }
             for name, start_date, end_date, equipment_hours in drafts
