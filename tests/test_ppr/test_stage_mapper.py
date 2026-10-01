@@ -36,6 +36,7 @@ def test_job_to_stage_draft_accumulates_machine_hours() -> None:
     )
 
     assert job_to_stage_draft(job) == (
+        job.uid,
         "Foundation",
         datetime(2026, 1, 2).date(),
         datetime(2026, 1, 5).date(),

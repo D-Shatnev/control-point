@@ -117,6 +117,7 @@ class ProjectStage:
     name: str
     planned_start_date: date
     planned_end_date: date
+    stage_key: str
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 from enum import Enum, StrEnum
 from typing import Annotated
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, computed_field, field_serializer, field_validator
 
@@ -194,6 +195,7 @@ class Job(Temporal):
     name: str
     matched_catalog_code: str | None = None
     tasks: list[Task] = Field(default_factory=list)
+    uid: str = Field(default_factory=lambda: uuid4().hex)
 
 
 class PPR(Temporal):

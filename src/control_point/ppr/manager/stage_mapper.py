@@ -10,8 +10,8 @@ from control_point.ppr.models import Job, ResourceKind, Units
 _EQUIPMENT_UNITS = (Units.MAN_HOUR, Units.MACH_HOUR)
 _DEFAULT_MACHINE_HOURS = 0.1
 
-# (name, planned_start_date, planned_end_date, equipment_hours)
-StageDraft = tuple[str, date, date, dict[str, float]]
+# (stage_key, name, planned_start_date, planned_end_date, equipment_hours)
+StageDraft = tuple[str, str, date, date, dict[str, float]]
 
 
 def job_to_stage_draft(job: Job) -> StageDraft | None:
@@ -40,6 +40,7 @@ def job_to_stage_draft(job: Job) -> StageDraft | None:
             hours[key] = hours.get(key, 0.0) + value
 
     return (
+        job.uid,
         job.name,
         job.start_datetime.date(),
         job.stop_datetime.date(),

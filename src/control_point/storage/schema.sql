@@ -55,10 +55,12 @@ CREATE INDEX IF NOT EXISTS project_operations_project_id_idx ON project_operatio
 CREATE TABLE IF NOT EXISTS project_stages (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
     planned_start_date TEXT NOT NULL,
     planned_end_date TEXT NOT NULL,
-    CHECK (planned_start_date <= planned_end_date)
+    CHECK (planned_start_date <= planned_end_date),
+    UNIQUE (project_id, stage_key)
 );
 
 CREATE INDEX IF NOT EXISTS project_stages_project_id_idx ON project_stages(project_id);
@@ -72,58 +74,40 @@ CREATE TABLE IF NOT EXISTS stage_equipment_hours (
 
 CREATE TABLE IF NOT EXISTS stage_equipment_overrides (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
-    planned_start_date TEXT NOT NULL,
-    planned_end_date TEXT NOT NULL,
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
     equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
     machine_hours REAL NOT NULL CHECK (machine_hours > 0),
-    PRIMARY KEY (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
-);
-
-CREATE TABLE IF NOT EXISTS generated_stage_structure_overrides (
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_name TEXT NOT NULL CHECK (length(trim(source_name)) > 0),
-    source_start_date TEXT NOT NULL,
-    source_end_date TEXT NOT NULL,
-    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-    planned_start_date TEXT NOT NULL,
-    planned_end_date TEXT NOT NULL,
-    PRIMARY KEY (project_id, source_name, source_start_date, source_end_date)
+    PRIMARY KEY (project_id, stage_key, equipment_name)
 );
 
 CREATE TABLE IF NOT EXISTS manual_project_stages (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
     planned_start_date TEXT NOT NULL,
     planned_end_date TEXT NOT NULL,
-    PRIMARY KEY (project_id, name, planned_start_date, planned_end_date)
+    PRIMARY KEY (project_id, stage_key)
 );
 
 CREATE TABLE IF NOT EXISTS manual_stage_equipment (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
-    planned_start_date TEXT NOT NULL,
-    planned_end_date TEXT NOT NULL,
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
     equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
     machine_hours REAL NOT NULL CHECK (machine_hours > 0),
-    PRIMARY KEY (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+    PRIMARY KEY (project_id, stage_key, equipment_name)
 );
 
 CREATE TABLE IF NOT EXISTS suppressed_project_stages (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-    planned_start_date TEXT NOT NULL,
-    planned_end_date TEXT NOT NULL,
-    PRIMARY KEY (project_id, name, planned_start_date, planned_end_date)
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
+    PRIMARY KEY (project_id, stage_key)
 );
 
 CREATE TABLE IF NOT EXISTS suppressed_stage_equipment (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    stage_name TEXT NOT NULL CHECK (length(trim(stage_name)) > 0),
-    planned_start_date TEXT NOT NULL,
-    planned_end_date TEXT NOT NULL,
+    stage_key TEXT NOT NULL CHECK (length(trim(stage_key)) > 0),
     equipment_name TEXT NOT NULL CHECK (length(trim(equipment_name)) > 0),
-    PRIMARY KEY (project_id, stage_name, planned_start_date, planned_end_date, equipment_name)
+    PRIMARY KEY (project_id, stage_key, equipment_name)
 );
 
 CREATE TABLE IF NOT EXISTS context_images (

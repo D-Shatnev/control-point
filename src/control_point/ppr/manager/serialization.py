@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from control_point.ppr.models import PPR, Allocation, Job, ResourceKind, Task, Units
 
@@ -31,6 +32,7 @@ class PPRJsonCodec:
             "start_datetime": PPRJsonCodec._datetime_to_string(job.start_datetime),
             "stop_datetime": PPRJsonCodec._datetime_to_string(job.stop_datetime),
             "tasks": [PPRJsonCodec.task_to_dict(task) for task in job.tasks],
+            "uid": job.uid,
         }
 
     @staticmethod
@@ -68,6 +70,8 @@ class PPRJsonCodec:
     @staticmethod
     def dict_to_job(data: dict[str, Any]) -> Job:
         """Build one job from its persistence representation."""
+        if not data.get("uid"):
+            data = {**data, "uid": uuid4().hex}
         return Job.model_validate(data)
 
     @staticmethod

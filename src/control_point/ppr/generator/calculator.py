@@ -190,4 +190,5 @@ def recalculate_job(job: Job, profile: ObjectProfile) -> Job:
         start_datetime=job.start_datetime,
         stop_datetime=job.stop_datetime,
         tasks=new_tasks,
+        uid=job.uid,
     )
