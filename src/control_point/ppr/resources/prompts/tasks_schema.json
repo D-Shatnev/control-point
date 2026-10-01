@@ -3,24 +3,18 @@
     {
       "name": "Устройство песчаной подготовки",
       "unit": "м³",
-      "volume": 120.5,
+      "volume": 0,
+      "measure_multiplier": 1000,
       "sequence_order": 1,
       "start_datetime": "2026-07-01T00:00:00",
       "stop_datetime": "2026-07-05T00:00:00",
       "allocations": [
         {
-          "resource_name": "Машинист",
-          "resource_kind": "LABOR",
-          "quantity": 2,
-          "unit": "чел.",
-          "start_datetime": "2026-07-01T00:00:00",
-          "stop_datetime": "2026-07-05T00:00:00"
-        },
-        {
           "resource_name": "Экскаватор",
           "resource_kind": "MACHINERY",
-          "quantity": 1,
-          "unit": "маш.",
+          "quantity": 0,
+          "standard": 1,
+          "unit": "маш.-час" ,
           "start_datetime": "2026-07-01T00:00:00",
           "stop_datetime": "2026-07-05T00:00:00"
         }

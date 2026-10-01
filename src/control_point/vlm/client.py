@@ -110,7 +110,7 @@ class VLMClient:
 
         try:
             response = self._http_post(
-                self.base_url,
+                self.base_url+"chat/completions",
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {self.api_key}",
