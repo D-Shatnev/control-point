@@ -52,5 +52,4 @@ venv/
 !/data/models/**
 
 # директория с файлами и скриптами для создания базы знаний
-/storage/base
-/storage/*.xml
+/scripts/rag/base/

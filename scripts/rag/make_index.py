@@ -44,7 +44,7 @@ def parse_args(arguments: Iterable[str] | None = None) -> argparse.Namespace:
         "base_dir",
         nargs="?",
         type=Path,
-        default=Path("./storage/base"),
+        default=Path("./base"),
         help="Directory containing generated jobs_*.json files",
     )
     parser.add_argument(
