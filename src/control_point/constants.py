@@ -54,7 +54,7 @@ def get_max_image_pixels() -> int:
 
 def get_max_frames_per_request() -> int:
     """Return the upper bound for frames accepted by one analysis request."""
-    return _positive_environment_int("CONTROL_POINT_MAX_FRAMES_PER_REQUEST", 50)
+    return _positive_environment_int("CONTROL_POINT_MAX_FRAMES_PER_REQUEST", 1000)
 
 
 def get_max_concurrent_operations() -> int:
