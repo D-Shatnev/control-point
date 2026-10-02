@@ -1,6 +1,8 @@
 """Tests for hourly preparation of project analytics facts."""
 
-from datetime import datetime, time
+from datetime import date, datetime, time
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -19,6 +21,9 @@ from control_point.analytics import (
     WorkingCalendarPatch,
     WorkingSchedule,
 )
+from control_point.analytics.calendar import WorkingCalendarCalculation
+from control_point.application.analytics import AnalyticsService
+from control_point.application.stages import StageService
 from control_point.equipment import EquipmentClass
 
 
@@ -76,6 +81,67 @@ def test_calculate_builds_timeline_with_confirmed_machine_hours() -> None:
     result = AnalyticsPipeline().calculate(make_input(make_fact("2026-09-28T10:15:00+03:00", excavator=3)))
 
     assert result.timeline.hours[0].confirmed_machine_hours == {EquipmentClass.EXCAVATOR: 3}
+
+
+def test_full_day_schedule_allocates_both_trucks_at_last_hour_of_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Inclusive stage end dates and 24-hour shifts must not produce zero-hour idle alerts."""
+    project = SimpleNamespace(working_hours=SimpleNamespace(start=None, end=None))
+    stage = SimpleNamespace(
+        id=1,
+        name="Dump truck operations",
+        planned_start_date=date(2026, 9, 20),
+        planned_end_date=date(2026, 9, 20),
+    )
+    monkeypatch.setattr(StageService, "list_stages", lambda _project_id: [stage])
+    monkeypatch.setattr(
+        StageService,
+        "list_equipment",
+        lambda _stage_id: [SimpleNamespace(equipment_name="dump_truck", machine_hours=10)],
+    )
+    baseline = AnalyticsService._build_baseline_stages(1, ZoneInfo("Europe/Moscow"))
+    schedule = AnalyticsService._build_schedule(project)
+
+    result = AnalyticsPipeline().calculate(
+        AnalyticsInput(
+            project_id=1,
+            project_timezone="Europe/Moscow",
+            working_schedule=schedule,
+            baseline_stages=tuple(baseline),
+            equipment_facts=(make_fact("2026-09-20T23:45:00+03:00", dump_truck=2),),
+        )
+    )
+
+    assert baseline[0].deadline_at == datetime.fromisoformat("2026-09-21T00:00:00+03:00")
+    assert result.calendar.working_hours_by_hour[result.timeline.hours[0].starts_at] == 1
+    assert result.progress.by_stage[1].fact_hours == 2
+    assert result.allocation.unplanned_resources == ()
+    assert AnalyticsPresenter().present(result).unplanned_resources_log == ()
+
+
+def test_full_day_schedule_has_exact_24_hour_capacity() -> None:
+    """A midnight-to-midnight schedule must not lose a second each day."""
+    schedule = WorkingSchedule(time(0), time(0))
+    timeline = AnalyticsPipeline().build_timeline(
+        AnalyticsInput(
+            project_id=1,
+            project_timezone="Europe/Moscow",
+            working_schedule=schedule,
+            baseline_stages=(),
+            equipment_facts=(make_fact("2026-09-20T23:45:00+03:00", dump_truck=1),),
+        )
+    )
+    assert WorkingCalendarCalculation.available_hours_between(
+        timeline,
+        datetime.fromisoformat("2026-09-20T00:00:00+03:00"),
+        datetime.fromisoformat("2026-09-21T00:00:00+03:00"),
+    ) == 24
+
+
+@pytest.mark.parametrize("start,end", [(time(8), time(8)), (time(20), time(8))])
+def test_non_midnight_same_time_and_overnight_shifts_remain_invalid(start: time, end: time) -> None:
+    """Only the midnight-to-midnight sentinel represents a full day."""
+    with pytest.raises(ValueError, match="workday_start"):
+        WorkingSchedule(start, end)
 
 
 def test_calculate_marks_working_hours_and_available_stage_time() -> None:

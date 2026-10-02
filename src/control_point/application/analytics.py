@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -29,10 +29,10 @@ def _storage() -> ControlPointStorage:
 
 
 # Schedule for projects with a round-the-clock shift.
-# WorkingSchedule does not accept None, so we use the entire day.
+# Midnight to midnight represents the full calendar day, without a missing second.
 _ROUND_THE_CLOCK = WorkingSchedule(
     workday_start=time(0, 0),
-    workday_end=time(23, 59, 59),
+    workday_end=time(0, 0),
 )
 
 
@@ -79,7 +79,7 @@ class AnalyticsService:
     def _build_schedule(project: Project) -> WorkingSchedule:
         """Convert project WorkingHours to WorkingSchedule.
 
-        Round-the-clock shifts (both None) become 00:00-23:59:59.
+        Round-the-clock shifts (both None) become midnight to next midnight.
         """
         wh = project.working_hours
         if wh.start is None or wh.end is None:
@@ -111,7 +111,7 @@ class AnalyticsService:
                     id=stage.id,
                     name=stage.name,
                     starts_at=_to_utc(stage.planned_start_date, tz, time(0, 0)),
-                    deadline_at=_to_utc(stage.planned_end_date, tz, time(23, 59, 59)),
+                    deadline_at=_to_utc(stage.planned_end_date + timedelta(days=1), tz, time(0)),
                     resource_requirements=tuple(requirements),
                 )
             )

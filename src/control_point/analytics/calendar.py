@@ -66,5 +66,8 @@ class WorkingCalendarCalculation:
         """Build timezone-aware start and end datetimes for a scheduled working day."""
         timezone = ZoneInfo(timeline.project_timezone)
         start = datetime.combine(day, shift_start, tzinfo=timezone)
-        end = datetime.combine(day, timeline.working_schedule.workday_end, tzinfo=timezone)
+        if shift_start == time(0) and timeline.working_schedule.workday_end == time(0):
+            end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=timezone)
+        else:
+            end = datetime.combine(day, timeline.working_schedule.workday_end, tzinfo=timezone)
         return start, end

@@ -34,17 +34,19 @@ class UnplannedResourceReason(StrEnum):
 class WorkingSchedule:
     """Daily working interval used to calculate available project time.
 
-    The interval must not cross midnight. Support for multiple shifts or
-    exceptions can be added later without changing the calculator input root.
+    The interval must not cross midnight; midnight-to-midnight represents a
+    full day. Support for multiple shifts or exceptions can be added later.
     """
 
     workday_start: time
     workday_end: time
 
     def __post_init__(self) -> None:
-        """Validate that the workday is a positive same-day interval."""
-        if self.workday_start >= self.workday_end:
-            raise ValueError("workday_start must be earlier than workday_end")
+        """Validate a same-day shift or the full-day midnight sentinel."""
+        if self.workday_start >= self.workday_end and not (
+            self.workday_start == self.workday_end == time(0)
+        ):
+            raise ValueError("workday_start must be earlier than workday_end, or both midnight for a full day")
 
     def is_working_day(self, _day: date) -> bool:
         """Return whether the schedule applies on a date; currently every day works."""
