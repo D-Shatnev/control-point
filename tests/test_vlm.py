@@ -205,3 +205,19 @@ def test_ppr_agent_factory_accepts_explicit_vlm_settings() -> None:
     agent = get_agent(VLMSettings("token", "http://provider/v1", "model"))
 
     assert agent is not None
+
+
+@pytest.mark.parametrize(
+    "configured_url",
+    [
+        "http://provider/v1",
+        "http://provider/v1/",
+        "http://provider/v1/chat/completions",
+        "http://provider/v1/chat/completions/",
+    ],
+)
+def test_ppr_agent_accepts_base_and_chat_completions_urls(configured_url: str) -> None:
+    """PDF extraction must not append /chat/completions twice to a full endpoint."""
+    agent = get_agent(VLMSettings("token", configured_url, "model"))
+
+    assert str(agent.model._provider.client.base_url) == "http://provider/v1/"

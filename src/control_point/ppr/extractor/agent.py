@@ -14,8 +14,11 @@ from control_point.vlm.config import VLMSettings, get_vlm_settings
 def get_agent(settings: VLMSettings | None = None) -> Agent:
     """Create the existing PPR extraction agent from validated VLM settings."""
     settings = settings or get_vlm_settings()
+    base_url = settings.base_url.rstrip("/")
+    if base_url.endswith("/chat/completions"):
+        base_url = base_url[: -len("/chat/completions")]
     provider = OpenAIProvider(
-        base_url=settings.base_url,
+        base_url=base_url,
         api_key=settings.api_key,
     )
 
