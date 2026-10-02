@@ -6,7 +6,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
+from pydantic import ValidationError
+
 from control_point.ppr.generator.generator import PPRGenerator
+from control_point.ppr.generator.geometry import ObjectProfile
 from control_point.ppr.models import Job, Task, Units
 
 
@@ -41,6 +45,40 @@ def write_calendar(tmp_path: Path, name: str = "Calendar work") -> Path:
     csv_path = tmp_path / "calendar.csv"
     csv_path.write_text(f"name,start,stop\n{name},2026-01-01,2026-01-11\n", encoding="utf-8")
     return csv_path
+
+
+def test_analyze_site_uses_standard_profile_when_measurements_are_unknown() -> None:
+    """Null measurements from an image should not prevent calendar generation."""
+    client = FakeVLMClient(dict.fromkeys(ObjectProfile.model_fields))
+    generator = PPRGenerator(client)
+
+    profile = generator.analyze_site(["site.png"])
+
+    assert profile == ObjectProfile()
+    assert len(client.prompts) == 1
+
+
+def test_analyze_site_preserves_measured_values_and_defaults_only_unknown_fields() -> None:
+    """Known dimensions and explicit zero values must survive defaulting."""
+    generator = PPRGenerator(
+        FakeVLMClient({"site_length_m": 145, "site_width_m": None, "floors": 4, "pit_depth_m": 0})
+    )
+
+    profile = generator.analyze_site(["site.png"])
+
+    assert profile.site_length_m == 145
+    assert profile.site_width_m == ObjectProfile().site_width_m
+    assert profile.building_length_m == ObjectProfile().building_length_m
+    assert profile.floors == 4
+    assert profile.pit_depth_m == 0
+
+
+def test_analyze_site_rejects_invalid_known_measurements() -> None:
+    """Defaulting null must not mask an invalid non-null model estimate."""
+    generator = PPRGenerator(FakeVLMClient({"site_length_m": -1, "site_width_m": None}))
+
+    with pytest.raises(ValidationError):
+        generator.analyze_site(["site.png"])
 
 
 def test_generate_skips_rag_for_an_unmapped_calendar_work_and_uses_vlm(tmp_path: Path) -> None:

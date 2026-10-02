@@ -59,8 +59,16 @@ class PPRGenerator:
             ]
 
     def analyze_site(self, images: list[str | Path]) -> ObjectProfile:
-        """Analyze site images and return the structured object profile."""
-        return ObjectProfile.model_validate(self.client.ask_json(load_site_context_prompt(), images=images))
+        """Analyze site images, using profile defaults for unknown measurements."""
+        data = self.client.ask_json(load_site_context_prompt(), images=images)
+        if isinstance(data, dict):
+            profile_fields = ObjectProfile().model_dump()
+            data = {
+                key: value
+                for key, value in data.items()
+                if value is not None and key in profile_fields
+            }
+        return ObjectProfile.model_validate(data)
 
     def _format_site_context(self, site_context: ObjectProfile | None) -> str:
         """Serialize site context for the existing decomposition prompt."""
