@@ -7,11 +7,10 @@ import re
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import cv2
 import numpy as np
-from dateutil import parser as dateutil_parser
 from PIL import Image, UnidentifiedImageError
 
 from control_point.detector import YOLODetector
@@ -24,6 +23,10 @@ _TIMESTAMP_PATTERNS: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (
         re.compile(r"(\d{4})[-_./](\d{2})[-_./](\d{2})[_\-T ](\d{2})[-_.:](\d{2})[-_.:](\d{2})"),
         ("year", "month", "day", "hour", "minute", "second"),
+    ),
+    (
+        re.compile(r"(\d{2})[.\-/](\d{2})[.\-/](\d{4})[_\-T ](\d{2})[-_.:](\d{2})[-_.:](\d{2})"),
+        ("month", "day", "year", "hour", "minute", "second"),
     ),
     (
         re.compile(r"(\d{2})[.\-/](\d{2})[.\-/](\d{4})[_\-T ](\d{2})[-_.:](\d{2})[-_.:](\d{2})"),
@@ -54,6 +57,13 @@ _FILENAME_DATETIME_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
             r"(?<!\d)(\d{2})[._/-](\d{2})[._/-](\d{4})[Tt _-]?(\d{2})[.:_-]?(\d{2})"
             r"(?:[.:_-]?(\d{2}))?(?:[,.](\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?(?!\d)"
         ),
+        ("month", "day", "year", "hour", "minute", "second", "microsecond", "offset"),
+    ),
+    (
+        re.compile(
+            r"(?<!\d)(\d{2})[._/-](\d{2})[._/-](\d{4})[Tt _-]?(\d{2})[.:_-]?(\d{2})"
+            r"(?:[.:_-]?(\d{2}))?(?:[,.](\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?(?!\d)"
+        ),
         ("day", "month", "year", "hour", "minute", "second", "microsecond", "offset"),
     ),
 )
@@ -67,21 +77,24 @@ def _datetime_from_filename_match(match: re.Match[str], field_names: tuple[str, 
     values = dict(zip(field_names, match.groups(), strict=True))
     try:
         timestamp = datetime(
-            int(values["year"]),
-            int(values["month"]),
-            int(values["day"]),
-            int(values["hour"]),
-            int(values["minute"]),
+            int(values.get("year", 0)),
+            int(values.get("month", 0)),
+            int(values.get("day", 0)),
+            int(values.get("hour", 0)),
+            int(values.get("minute", 0)),
             int(values["second"] or 0),
             int((values["microsecond"] or "").ljust(6, "0") or 0),
         )
     except ValueError:
         return None
+
     if not _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR:
         return None
-    offset = values["offset"]
+
+    offset = values.get("offset")
     if offset is None:
         return timestamp
+
     try:
         return datetime.fromisoformat(f"{timestamp.isoformat()}{'+00:00' if offset == 'Z' else offset}")
     except ValueError:
@@ -89,8 +102,9 @@ def _datetime_from_filename_match(match: re.Match[str], field_names: tuple[str, 
 
 
 def _parse_naive_timestamp(filename: str) -> datetime | None:
-    """Extract a timestamp from conventional camera filenames when possible."""
+    """Extract a timestamp explicitly from allowed camera filename patterns."""
     stem = Path(filename).stem
+
     for pattern, field_names in _FILENAME_DATETIME_PATTERNS:
         match = pattern.search(stem)
         if match is not None:
@@ -115,25 +129,25 @@ def _parse_naive_timestamp(filename: str) -> datetime | None:
             continue
         if _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR:
             return timestamp
-    try:
-        timestamp = dateutil_parser.parse(stem, fuzzy=True, default=datetime(_MIN_CAPTURE_YEAR, 1, 1))
-    except (OverflowError, TypeError, ValueError):
-        return None
-    return timestamp if _MIN_CAPTURE_YEAR <= timestamp.year <= _MAX_CAPTURE_YEAR else None
+    return None
 
 
 def parse_captured_at(filename: str, timezone: str) -> datetime | None:
-    """Return a filename timestamp in UTC, honoring an embedded numeric offset."""
+    """Return a filename timestamp in UTC, bounded to safe timezone execution."""
     timestamp = _parse_naive_timestamp(filename)
     if timestamp is None:
         return None
-    if timestamp.tzinfo is None:
-        timestamp = timestamp.replace(tzinfo=ZoneInfo(timezone))
-    return timestamp.astimezone(UTC)
+
+    try:
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=ZoneInfo(timezone))
+        return timestamp.astimezone(UTC)
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
 
 
 def parse_exif_captured_at(content: bytes, timezone: str) -> datetime | None:
-    """Read a photo's EXIF capture time and normalize it to UTC when present."""
+    """Read a photo's EXIF capture time and safely normalize it to UTC."""
     try:
         with Image.open(io.BytesIO(content)) as image:
             exif = image.getexif()
@@ -152,15 +166,14 @@ def parse_exif_captured_at(content: bytes, timezone: str) -> datetime | None:
             return datetime.fromisoformat(f"{captured_at.isoformat()}{offset}").astimezone(UTC)
         except ValueError:
             pass
-    return captured_at.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC)
+    try:
+        return captured_at.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC)
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
 
 
 def decode_image(data: bytes) -> np.ndarray:
-    """Decode image bytes into a BGR array accepted by the detector.
-
-    Raises:
-        ValueError: If OpenCV cannot decode the supplied image bytes.
-    """
+    """Decode image bytes into a BGR array accepted by the detector."""
     image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Unable to decode image")
