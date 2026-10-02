@@ -8,7 +8,7 @@ from functools import lru_cache
 from control_point.ppr.generator.calculator import recalculate_job
 from control_point.ppr.generator.geometry import ObjectProfile
 from control_point.ppr.manager.ppr_manager import PPRManager
-from control_point.ppr.manager.stage_mapper import jobs_to_stage_drafts
+from control_point.ppr.manager.stage_mapper import StageDraft, jobs_to_stage_drafts
 from control_point.ppr.models import PPR, Job, PPRType
 from control_point.storage import (
     ControlPointStorage,
@@ -241,11 +241,20 @@ class ProjectService:
         """Replace a profile and recalculate partial PPR jobs when necessary."""
         context_json = profile.model_dump_json()
 
-        def _recalculate_jobs(jobs_json: str, context_json: str, document_type: str):
+        def _recalculate_jobs(
+            jobs_json: str, context_json: str, document_type: str, frozen_equipment: set[tuple[str, str]]
+        ) -> tuple[str, list[StageDraft]] | None:
             if document_type != PPRType.PARTIAL.value:
                 return None
             obj_profile = ObjectProfile.model_validate_json(context_json)
-            jobs = [recalculate_job(PPRManager.dict_to_job(j), obj_profile) for j in json.loads(jobs_json)]
+            jobs = [
+                recalculate_job(
+                    job,
+                    obj_profile,
+                    frozenset(name for stage_key, name in frozen_equipment if stage_key == job.uid),
+                )
+                for job in (PPRManager.dict_to_job(item) for item in json.loads(jobs_json))
+            ]
             drafts = jobs_to_stage_drafts(jobs)
             return (
                 json.dumps([PPRManager.job_to_dict(j) for j in jobs]),

@@ -108,7 +108,7 @@ def test_profile_update_reapplies_manual_equipment_override(storage: ControlPoin
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [("excavation-job", "Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
         ),
@@ -133,7 +133,7 @@ def test_profile_update_scopes_manual_hours_by_stage_key(storage: ControlPointSt
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [
                 ("earthworks-1", "Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0}),
@@ -172,7 +172,7 @@ def test_profile_update_retains_edited_stage_structure_and_regenerates_untouched
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [("earthworks-job", "Earthworks", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
         ),
@@ -205,7 +205,7 @@ def test_profile_update_retains_manually_added_stage_and_equipment(storage: Cont
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [("excavation-job", "Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 30.0})],
         ),
@@ -248,7 +248,7 @@ def test_profile_update_keeps_generated_stage_and_equipment_deleted(storage: Con
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [
                 (
@@ -318,7 +318,7 @@ def test_document_update_preserves_manually_edited_machine_hours(storage: Contro
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [("excavation-job", "Excavation", date(2024, 3, 1), date(2024, 3, 2), {"excavator": 60.0})],
         ),
@@ -356,7 +356,7 @@ def test_document_update_does_not_freeze_untouched_or_new_equipment(storage: Con
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [
                 (
@@ -404,7 +404,7 @@ def test_rename_and_machine_hour_edit_in_one_save_both_survive_recalculation(
     storage.update_project_profile(
         project.id,
         '{"building_length_m": 100}',
-        lambda jobs, context_json, document_type: (
+        lambda jobs, context_json, document_type, frozen_equipment: (
             jobs,
             [("excavation-job", "Earthmoving works", date(2024, 3, 10), date(2024, 3, 12), {"excavator": 100.0})],
         ),

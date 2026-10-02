@@ -186,6 +186,43 @@ def test_recalculating_falls_back_to_standard_without_a_metric_match():
     assert r_job.tasks[0].allocations[0].quantity == 1.2
 
 
+def test_recalculation_keeps_only_overridden_machinery_class() -> None:
+    """One edited machinery class stays intact across matched and unmatched tasks."""
+    job = Job(
+        name="Земляные работы",
+        tasks=[
+            Task(
+                name="Разработка грунта",
+                unit=Units.M3,
+                volume=10,
+                allocations=[
+                    Allocation(resource_name="Экскаватор", resource_kind=ResourceKind.MACHINERY,
+                               quantity=999, standard=2, unit=Units.MACH_HOUR),
+                    Allocation(resource_name="Экскаватор", resource_kind=ResourceKind.MACHINERY,
+                               quantity=3, standard=1, unit=Units.MACH_HOUR),
+                    Allocation(resource_name="Бульдозер", resource_kind=ResourceKind.MACHINERY,
+                               quantity=4, standard=3, unit=Units.MACH_HOUR),
+                ],
+            ),
+            Task(
+                name="Неизвестная операция",
+                unit=Units.M3,
+                allocations=[
+                    Allocation(resource_name="Экскаватор", resource_kind=ResourceKind.MACHINERY,
+                               quantity=55, standard=5, unit=Units.MACH_HOUR),
+                ],
+            ),
+        ],
+    )
+
+    updated = recalculate_job(job, ObjectProfile(), frozenset({"excavator"}))
+
+    assert [a.quantity for a in updated.tasks[0].allocations[:2]] == [999, 3]
+    assert updated.tasks[0].allocations[2].quantity != 4
+    assert updated.tasks[1].allocations[0].quantity == 55
+    assert job.tasks[0].allocations[0].quantity == 999
+
+
 def test_idempotency():
     """Retain original normative ratios through repeated profile recalculation."""
     ppr_manager = PPRManager()

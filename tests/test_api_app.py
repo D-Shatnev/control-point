@@ -5,13 +5,17 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+import control_point.application.projects as projects_module
 from control_point.analytics import AnalyticsDashboard
 from control_point.analytics.presentation import ProjectStatusDTO
 from control_point.api import create_app
 from control_point.api.routers import project as project_router_module
 from control_point.application.documents import InvalidDocumentInputError
 from control_point.main import app
+from control_point.ppr.generator.geometry import ObjectProfile
+from control_point.ppr.models import PPR, Allocation, Job, PPRType, ResourceKind, Task, Units
 from control_point.storage import (
+    ControlPointStorage,
     Fact,
     FactDetection,
     FactWithDetections,
@@ -23,6 +27,49 @@ from control_point.storage import (
     StoredImage,
     StoredSourceAsset,
 )
+
+
+def test_document_manual_hours_survive_profile_update_and_reload(monkeypatch, tmp_path) -> None:
+    """The HTTP document, not just analytics stages, retains manual machine hours."""
+    storage = ControlPointStorage(tmp_path / "manual-hours.sqlite3")
+    monkeypatch.setattr(projects_module, "_storage", lambda: storage)
+    profile = ObjectProfile(site_width_m=80, pit_depth_m=2)
+    project = storage.create_project("Site", "Address", context_json=profile.model_dump_json())
+    job = Job(
+        name="Земляные работы",
+        start_datetime=datetime(2024, 3, 1),
+        stop_datetime=datetime(2024, 3, 2),
+        tasks=[Task(
+            name="Планировка грунта", unit=Units.M2, volume=100,
+            allocations=[
+                Allocation(resource_name="Экскаватор", resource_kind=ResourceKind.MACHINERY,
+                           quantity=8, standard=1, unit=Units.MACH_HOUR),
+                Allocation(resource_name="Бульдозер", resource_kind=ResourceKind.MACHINERY,
+                           quantity=4, standard=2, unit=Units.MACH_HOUR),
+            ],
+        )],
+    )
+
+    projects_module.ProjectService.create_project_document(
+        project.id, PPR(name="PPR", document_type=PPRType.PARTIAL, jobs=[job])
+    )
+    client = TestClient(create_app())
+    path = f"/api/projects/{project.id}"
+    before = client.get(f"{path}/document").json()
+    before["jobs"][0]["tasks"][0]["allocations"][0]["quantity"] = 999
+    assert client.patch(f"{path}/document", json={"jobs": before["jobs"]}).status_code == 200
+    assert client.get(f"{path}/document").json()["jobs"][0]["tasks"][0]["allocations"][0]["quantity"] == 999
+
+    changed_profile = profile.model_copy(update={"site_width_m": 120})
+    assert client.put(f"{path}/profile", json=changed_profile.model_dump()).status_code == 200
+    after = TestClient(create_app()).get(f"{path}/document").json()["jobs"][0]
+    quantities = [a["quantity"] for a in after["tasks"][0]["allocations"]]
+    assert quantities[0] == 999
+    assert quantities[1] != 4
+    stage = storage.list_stages(project.id)[0]
+    hours = {item.equipment_name: item.machine_hours for item in storage.list_stage_equipment_hours(stage.id)}
+    assert hours["excavator"] == 999
+    assert hours["bulldozer"] == quantities[1]
 
 
 def test_api_factory_exposes_project_routes() -> None:

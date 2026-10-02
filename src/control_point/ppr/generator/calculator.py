@@ -5,10 +5,11 @@ are preferred as the normative base; otherwise the existing quantity is used.
 Repeated calculations retain the original normative ratio.
 """
 
+from control_point.equipment_matcher import match_equipment_class
 from control_point.ppr.generator.geometry import ObjectProfile, compute_all
 from control_point.ppr.generator.morphology import lemma
 from control_point.ppr.generator.stages import extract_action_object
-from control_point.ppr.models import Allocation, Job, Task
+from control_point.ppr.models import Allocation, Job, ResourceKind, Task, Units
 
 # Normalized action/object pairs mapped to keys returned by compute_all().
 
@@ -116,9 +117,18 @@ def _scaled_quantity(allocation: Allocation, coefficient: float) -> float | None
     return base_quantity * coefficient if base_quantity is not None else None
 
 
-def recalculate_job(job: Job, profile: ObjectProfile) -> Job:
-    """Return a new job with recognized normative quantities scaled to the profile."""
+def recalculate_job(job: Job, profile: ObjectProfile, frozen_equipment: frozenset[str] = frozenset()) -> Job:
+    """Scale normative quantities without changing manually edited machinery hours."""
     metrics = compute_all(profile)
+
+    def quantity(allocation: Allocation, coefficient: float | None) -> float | None:
+        if allocation.resource_kind == ResourceKind.MACHINERY and allocation.unit in (Units.MAN_HOUR, Units.MACH_HOUR):
+            equipment_class = match_equipment_class(allocation.resource_name)
+            if equipment_class is not None and equipment_class.value in frozen_equipment:
+                return allocation.quantity
+        if coefficient is None:
+            return allocation.standard if allocation.standard is not None else allocation.quantity
+        return _scaled_quantity(allocation, coefficient)
 
     new_tasks: list[Task] = []
 
@@ -139,7 +149,7 @@ def recalculate_job(job: Job, profile: ObjectProfile) -> Job:
                         Allocation(
                             resource_name=a.resource_name,
                             resource_kind=a.resource_kind,
-                            quantity=a.standard if a.standard is not None else a.quantity,
+                            quantity=quantity(a, None),
                             standard=a.standard,
                             unit=a.unit,
                             start_datetime=a.start_datetime,
@@ -162,7 +172,7 @@ def recalculate_job(job: Job, profile: ObjectProfile) -> Job:
             Allocation(
                 resource_name=allocation.resource_name,
                 resource_kind=allocation.resource_kind,
-                quantity=_scaled_quantity(allocation, k),
+                quantity=quantity(allocation, k),
                 standard=allocation.standard,
                 unit=allocation.unit,
                 start_datetime=allocation.start_datetime,

@@ -617,13 +617,15 @@ class ControlPointStorage:
         project_id: int,
         context_json: str,
         recalculate_jobs: Callable[
-            [str, str, str], tuple[str, Sequence[tuple[str, str, date, date, dict[str, float]]]] | None
+            [str, str, str, set[tuple[str, str]]],
+            tuple[str, Sequence[tuple[str, str, date, date, dict[str, float]]]] | None
         ],
     ) -> Project:
         """Update project context and optionally regenerate partial-document stages.
 
-        ``recalculate_jobs`` receives jobs JSON, context JSON, and document type.
-        It may return updated jobs JSON and stage drafts, or ``None`` to leave a
+        recalculate_jobs receives jobs JSON, context JSON, document type,
+        and the stage-key/equipment pairs manually changed by the user.
+        It may return updated jobs JSON and stage drafts, or None to leave a
         document unchanged.
         """
         self._validate_json(context_json, "context_json")
@@ -634,7 +636,14 @@ class ControlPointStorage:
             ).fetchone()
             connection.execute("UPDATE projects SET context_json = ? WHERE id = ?", (context_json, project_id))
             if document_row is not None:
-                recalculated = recalculate_jobs(document_row["jobs"], context_json, document_row["document_type"])
+                override_rows = connection.execute(
+                    "SELECT stage_key, equipment_name FROM stage_equipment_overrides WHERE project_id = ?",
+                    (project_id,),
+                ).fetchall()
+                frozen_equipment = {(row["stage_key"], row["equipment_name"]) for row in override_rows}
+                recalculated = recalculate_jobs(
+                    document_row["jobs"], context_json, document_row["document_type"], frozen_equipment
+                )
                 if recalculated is not None:
                     jobs, drafts = recalculated
                     self._validate_json(jobs, "jobs")
